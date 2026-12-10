@@ -21,8 +21,11 @@ export const corsPreflight = () => new Response(null, { status: 204, headers: CO
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   Response.json(data, { status, headers: { ...CORS, "Cache-Control": "no-store", Pragma: "no-cache", ...extra } });
 
-const oauthError = (error: string, description: string, status = 400) =>
-  json({ error, error_description: description }, status);
+const oauthError = (error: string, description: string, status = 400) => {
+  console.log(`[oauth] error ${status} ${error}: ${description}`);
+  return json({ error, error_description: description }, status);
+};
+const log = (msg: string) => console.log(`[oauth] ${msg}`);
 
 // ---------- Metadatos ----------
 
@@ -70,7 +73,9 @@ export async function handleRegister(req: Request) {
     return oauthError("invalid_client_metadata", "El cuerpo debe ser JSON");
   }
   try {
-    return json(await registerClient(body), 201);
+    const registered = await registerClient(body);
+    log(`register ok name=${String(registered.client_name)} redirect=${JSON.stringify(registered.redirect_uris)} auth=${String(registered.token_endpoint_auth_method)}`);
+    return json(registered, 201);
   } catch (e) {
     if (e instanceof ClientError) return oauthError(e.code, e.message);
     throw e;
@@ -150,6 +155,7 @@ export async function handleAuthorizeGet(req: Request) {
     cn: client.name,
   };
   const requestToken = await seal("authreq", authReq, 15 * 60);
+  log(`authorize consent client=${client.kind}:${client.name} redirect=${effectiveRedirect}`);
   return consentPage({
     clientName: client.name,
     redirectHost: safeUrl(effectiveRedirect)?.host ?? effectiveRedirect,
@@ -167,6 +173,7 @@ export async function handleAuthorizePost(req: Request) {
   if (form?.get("decision") !== "approve") {
     return redirectWithParams(authReq.ru, { error: "access_denied", error_description: "El usuario canceló", state: authReq.st, iss: base }, 303);
   }
+  log(`authorize approved client=${authReq.cn}`);
   const ghState = await seal("ghstate", authReq, 15 * 60);
   const gh = new URL(`${config.githubWebUrl}/login/oauth/authorize`);
   gh.searchParams.set("client_id", config.githubClientId);
@@ -213,6 +220,7 @@ export async function handleCallback(req: Request) {
     await revokeGithubToken(token).catch(() => false);
     return errorPage("Cuenta no autorizada", `La cuenta de GitHub «${identity.login}» no está en ALLOWED_GITHUB_USERS.`, 403);
   }
+  log(`callback ok login=${identity.login} scopes=${scopes || identity.scopes}`);
   const ourCode = await seal(
     "code",
     { ...authReq, gt: token, gs: scopes || identity.scopes, gl: identity.login, gi: identity.id },
@@ -303,6 +311,7 @@ export async function handleToken(req: Request) {
     const verifier = params.get("code_verifier");
     if (!verifier || (await sha256Base64Url(verifier)) !== code.cc) return oauthError("invalid_grant", "code_verifier no válido (PKCE)");
     if (!isAllowedLogin(code.gl)) return oauthError("invalid_grant", "Cuenta no autorizada");
+    log(`token issued (authorization_code) login=${code.gl}`);
     return issueTokens({ gt: code.gt, gs: code.gs, gl: code.gl, gi: code.gi, cid: code.cid, sc: code.sc, res: code.res });
   }
 
@@ -313,6 +322,7 @@ export async function handleToken(req: Request) {
     if (!isAllowedLogin(grant.gl)) return oauthError("invalid_grant", "Cuenta no autorizada");
     const identity = await fetchGithubIdentity(grant.gt).catch(() => undefined);
     if (identity === null) return oauthError("invalid_grant", "GitHub revocó el acceso; vuelve a conectar");
+    log(`token refreshed login=${grant.gl}`);
     return issueTokens(grant);
   }
 

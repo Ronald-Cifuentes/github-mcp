@@ -21,5 +21,10 @@ export async function handleMcp(req: Request): Promise<Response> {
     resourceMetadataPath: `/.well-known/oauth-protected-resource${MCP_PATH}`,
     ...(configuredBase ? { resourceUrl: configuredBase } : {}),
   });
-  return authed(req);
+  const res = await authed(req);
+  // One line per request (no tokens) to diagnose client connections from Vercel's runtime logs.
+  console.log(
+    `[mcp] ${req.method} ${res.status} auth=${req.headers.has("authorization") ? "bearer" : "none"} ua=${(req.headers.get("user-agent") ?? "").slice(0, 60)}`,
+  );
+  return res;
 }
