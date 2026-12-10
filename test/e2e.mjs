@@ -295,6 +295,7 @@ try {
     params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } },
   });
   ok(init.status === 200 && init.body?.result?.serverInfo?.name === "github-total-control", `initialize (${init.status})`);
+  ok(init.body?.result?.capabilities?.tools?.listChanged === false, "2025-era initialize advertises tools.listChanged=false");
   const list = await rpc(tokens.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   const tools = list.body?.result?.tools ?? [];
   ok(tools.length >= 80, `tools/list → ${tools.length} tools`);
@@ -383,8 +384,11 @@ try {
   ok(wrongKey.status === 401, "wrong bearer → 401");
 
   console.log("— official MCP client SDK (current protocol)");
-  const client = new Client({ name: "sdk-e2e", version: "1.0.0" });
+  // A client that asks to be told about tool-list changes, like Claude does.
+  const client = new Client({ name: "sdk-e2e", version: "1.0.0" }, { listChanged: { tools: { onChanged: () => {} } } });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${refreshed.access_token}` } } }));
+  ok(client.getServerCapabilities()?.tools?.listChanged === false, "server does not advertise tools.listChanged (static tool list)");
+  ok(client._autoOpenedSubscription === undefined, "client opens no long-lived subscriptions/listen stream (serverless would hit the 60 s timeout)");
   const sdkTools = await client.listTools();
   ok(sdkTools.tools.length >= 80, `SDK listTools → ${sdkTools.tools.length}`);
   const sdkCall = await client.callTool({ name: "get_me", arguments: {} });

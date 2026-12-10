@@ -8,6 +8,9 @@ import { registerAllTools, SERVER_INSTRUCTIONS } from "./tools";
 const mcpHandler = createMcpHandler(
   (server) => {
     registerAllTools(server);
+    // The tool list never changes at runtime. Advertising listChanged makes 2026-era clients keep a
+    // subscriptions/listen stream open, which on serverless runs until the 60 s function timeout and reopens forever.
+    server.server.registerCapabilities({ tools: { listChanged: false } });
   },
   {
     serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
