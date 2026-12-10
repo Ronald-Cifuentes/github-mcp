@@ -149,7 +149,7 @@ export const config = {
 };
 
 export const MCP_PATH = "/mcp";
-export const SERVER_NAME = "github-mcp";
+export const SERVER_NAME = "github-total-control";
 export const SERVER_VERSION = "1.0.0";
 
 /** Origen público: PUBLIC_BASE_URL, dominio de producción de Vercel o el de la petición. */
@@ -157,7 +157,7 @@ export const SERVER_VERSION = "1.0.0";
 export function claudeInstallLink(base: string) {
   return (
     "https://claude.ai/customize/connectors?modal=add-custom-connector" +
-    `&connectorName=${encodeURIComponent("GitHub MCP")}&connectorUrl=${encodeURIComponent(`${base}${MCP_PATH}`)}`
+    `&connectorName=${encodeURIComponent("GitHub Total Control")}&connectorUrl=${encodeURIComponent(`${base}${MCP_PATH}`)}`
   );
 }
 

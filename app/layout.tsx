@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export const metadata = {
-  title: "GitHub MCP · servidor unificado",
+  title: "GitHub Total Control",
   description: "Servidor MCP para controlar GitHub desde Claude.",
   robots: { index: false, follow: false },
 };

@@ -25,7 +25,7 @@ export default async function Home() {
 
   return (
     <main style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px 64px" }}>
-      <h1 style={{ marginBottom: 4 }}>GitHub MCP · servidor unificado</h1>
+      <h1 style={{ marginBottom: 4 }}>GitHub Total Control</h1>
       <p style={{ color: "#9198a1", marginTop: 0 }}>
         {ALL_TOOLS.length} herramientas: las del servidor oficial de GitHub más acceso completo a la API REST y GraphQL.
       </p>
@@ -112,6 +112,8 @@ export default async function Home() {
         <a href="https://github.com/Ronald-Cifuentes/github-mcp" style={{ color: "inherit" }}>Código fuente</a> ·{" "}
         <a href="/privacy" style={{ color: "inherit" }}>Privacidad</a> ·{" "}
         <a href="https://github.com/Ronald-Cifuentes/github-mcp/blob/main/SECURITY.md" style={{ color: "inherit" }}>Seguridad</a>
+        <br />
+        Proyecto independiente y de código abierto; no está afiliado ni respaldado por GitHub ni por Anthropic.
       </p>
     </main>
   );

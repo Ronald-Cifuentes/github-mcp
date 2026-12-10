@@ -56,7 +56,7 @@ export function consentPage(opts: {
       .map((x) => `<code>${escapeHtml(x)}</code>`)
       .join(" ");
   const body = `
-<h1>Conectar con tu GitHub</h1>
+<h1>GitHub Total Control</h1>
 <p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con <strong>tu propia cuenta</strong>. ${access}</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="${escapeHtml(opts.requestToken)}">
@@ -69,7 +69,8 @@ export function consentPage(opts: {
 <p class="small">Al continuar, GitHub te pedirá autorizar y volverás a <code>${escapeHtml(opts.redirectUri)}</code>. No te volveremos a preguntar en este navegador (<a href="/oauth/forget" target="_blank" rel="noopener">olvidar decisión</a>).</p>
 <div class="row"><button type="submit" name="decision" value="deny">Cancelar</button>
 <button class="primary" type="submit" name="decision" value="approve">Continuar con GitHub</button></div>
-</form>`;
+</form>
+<p class="small">Proyecto independiente y de código abierto; no está afiliado ni respaldado por GitHub ni por Anthropic.</p>`;
   return htmlPage("Autorizar acceso a GitHub", body);
 }
 
@@ -82,7 +83,7 @@ export function mcpHelpPage(opts: { mcpUrl: string; installLink: string; wwwAuth
 <p class="small">El botón abre claude.ai con el formulario ya lleno. Pulsa <strong>Add</strong>, luego <strong>Connect</strong> y autoriza con tu GitHub.
 En el celular, ábrelo en el navegador: la app de Claude usa los conectores, pero no deja agregarlos.</p>
 <p class="small">A mano: claude.ai → Customize → Connectors → Add custom connector → <code>${escapeHtml(opts.mcpUrl)}</code></p>`;
-  const res = htmlPage("GitHub MCP · agregar a Claude", body, 401);
+  const res = htmlPage("GitHub Total Control · agregar a Claude", body, 401);
   res.headers.set("WWW-Authenticate", opts.wwwAuthenticate);
   return res;
 }

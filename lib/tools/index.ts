@@ -32,7 +32,7 @@ export const ALL_TOOLS: ToolDef[] = [
   ...genericTools,
 ];
 
-export const SERVER_INSTRUCTIONS = `GitHub MCP server that acts as the authenticated GitHub user (OAuth); every call runs with that user's own permissions.
+export const SERVER_INSTRUCTIONS = `GitHub Total Control: MCP server that acts as the authenticated GitHub user (OAuth); every call runs with that user's own permissions.
 - Specialized tools cover repositories, files, branches, issues, pull requests, Actions, releases, webhooks, secrets, Pages,
   security alerts, notifications, gists and discussions.
 - Other endpoints of the GitHub REST API (https://docs.github.com/rest): github_find_endpoints searches the official OpenAPI

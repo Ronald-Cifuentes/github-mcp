@@ -42,7 +42,7 @@ export function protectedResourceMetadata(req: Request) {
     authorization_servers: [base],
     scopes_supported: ["github"],
     bearer_methods_supported: ["header"],
-    resource_name: "GitHub MCP (unificado)",
+    resource_name: "GitHub Total Control",
     resource_documentation: `${base}/`,
   });
 }

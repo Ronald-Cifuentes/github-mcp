@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-export const metadata = { title: "Privacidad · GitHub MCP" };
+export const metadata = { title: "Privacidad · GitHub Total Control" };
 
 const box: CSSProperties = { maxWidth: 760, margin: "0 auto", padding: "32px 20px 64px" };
 const h2: CSSProperties = { fontSize: 18, marginTop: 28 };

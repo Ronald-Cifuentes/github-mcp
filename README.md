@@ -1,4 +1,6 @@
-# GitHub MCP · servidor unificado
+# GitHub Total Control
+
+Proyecto independiente y de código abierto; no está afiliado ni respaldado por GitHub ni por Anthropic.
 
 > **English:** an open-source remote MCP server that lets Claude (or any MCP client) operate GitHub with each user's own account
 > through OAuth: 100 tools plus full REST/GraphQL access. Use the hosted instance at `https://mcp-github.vercel.app/mcp`, or deploy

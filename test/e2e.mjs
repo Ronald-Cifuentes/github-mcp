@@ -294,7 +294,7 @@ try {
     method: "initialize",
     params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } },
   });
-  ok(init.status === 200 && init.body?.result?.serverInfo?.name === "github-mcp", `initialize (${init.status})`);
+  ok(init.status === 200 && init.body?.result?.serverInfo?.name === "github-total-control", `initialize (${init.status})`);
   const list = await rpc(tokens.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   const tools = list.body?.result?.tools ?? [];
   ok(tools.length >= 80, `tools/list → ${tools.length} tools`);
