@@ -22,10 +22,11 @@ const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =
   Response.json(data, { status, headers: { ...CORS, "Cache-Control": "no-store", Pragma: "no-cache", ...extra } });
 
 const oauthError = (error: string, description: string, status = 400) => {
-  console.log(`[oauth] error ${status} ${error}: ${description}`);
+  console.log(`[oauth] ${logSafe(`error ${status} ${error}: ${description}`)}`);
   return json({ error, error_description: description }, status);
 };
-const log = (msg: string) => console.log(`[oauth] ${msg}`);
+export const logSafe = (value: string) => value.replace(/\r|\n/g, " ").replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " ").slice(0, 500);
+const log = (msg: string) => console.log(`[oauth] ${logSafe(msg)}`);
 
 // ---------- Metadatos ----------
 

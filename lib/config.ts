@@ -127,7 +127,7 @@ export const config = {
   /** Hosts permitidos para Client ID Metadata Documents (CIMD). */
   get cimdHosts(): string[] {
     const custom = list(process.env.CIMD_ALLOWED_HOSTS);
-    return custom.length ? custom : ["claude.ai", "claude.com", "anthropic.com"];
+    return custom.length ? custom : ["claude.ai", "claude.com"];
   },
   /** Modo token estático (opcional): claves que el cliente envía como Bearer. */
   get staticApiKeys(): string[] {

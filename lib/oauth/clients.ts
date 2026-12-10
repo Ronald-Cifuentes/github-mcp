@@ -113,15 +113,21 @@ async function fetchCimd(clientId: string): Promise<OAuthClient> {
   const cached = cimdCache.get(clientId);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.client;
   const url = safeUrl(clientId);
-  if (!url || url.protocol !== "https:" || clientId.length > 512 || url.username || url.password || url.port)
+  if (!url || url.protocol !== "https:" || clientId.length > 512 || url.username || url.password || url.port || url.search || url.hash)
     throw new ClientError("invalid_client", "client_id no es una URL https válida");
-  const hostOk = config.cimdHosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
-  if (!hostOk) throw new ClientError("invalid_client", `Host de client_id no permitido: ${url.hostname}`);
+  // Exact host allowlist mapped to constant origins: the request never goes to a host taken from user input.
+  const origin = new Map(config.cimdHosts.map((h) => [h, `https://${h}`] as const)).get(url.hostname);
+  if (!origin) throw new ClientError("invalid_client", `Host de client_id no permitido: ${url.hostname}`);
+  if (!/^\/[A-Za-z0-9._~\/-]{1,200}$/.test(url.pathname)) throw new ClientError("invalid_client", "Ruta de client_id no válida");
+  const docUrl = new URL(url.pathname, origin);
   let doc: Record<string, unknown>;
   try {
-    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error" });
+    const res = await fetch(docUrl, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    doc = (await res.json()) as Record<string, unknown>;
+    if (Number(res.headers.get("content-length") ?? "0") > 32 * 1024) throw new Error("documento demasiado grande");
+    const text = await res.text();
+    if (text.length > 32 * 1024) throw new Error("documento demasiado grande");
+    doc = JSON.parse(text) as Record<string, unknown>;
   } catch {
     // The document is unreachable from here (e.g. a bot challenge). The host is trusted and
     // redirectAllowedByPolicy() still limits codes to Claude's callback or loopback, so accept it.
@@ -139,7 +145,7 @@ async function fetchCimd(clientId: string): Promise<OAuthClient> {
   const redirectUris = Array.isArray(doc.redirect_uris) ? (doc.redirect_uris as string[]).filter((u) => typeof u === "string") : [];
   const client: OAuthClient = {
     clientId,
-    name: typeof doc.client_name === "string" ? doc.client_name : url.hostname,
+    name: typeof doc.client_name === "string" ? doc.client_name.slice(0, 100) : url.hostname,
     redirectUris,
     confidential: false,
     kind: "cimd",

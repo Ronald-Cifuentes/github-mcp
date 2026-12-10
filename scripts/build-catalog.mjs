@@ -28,6 +28,7 @@ const clean = (s, max = 140) => {
   let t = String(s)
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/<[^>]+>/g, "")
+    .replace(/[<>]/g, "")
     .replace(/\*\*|`/g, "")
     .replace(/\s+/g, " ")
     .trim();

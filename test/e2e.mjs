@@ -200,6 +200,10 @@ try {
   ok(weakRes.status === 302 && new URL(weakRes.headers.get("location")).searchParams.get("error") === "invalid_request", "malformed PKCE challenge is rejected");
   const evilCimdUser = await fetch(`${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent("https://claude.ai@evil.example/x")}&redirect_uri=${encodeURIComponent(CLAUDE_CB)}&code_challenge=${"a".repeat(43)}&code_challenge_method=S256`);
   ok(evilCimdUser.status === 400, "CIMD client_id with userinfo/host tricks is rejected");
+  for (const bad of ["https://evil.claude.ai/oauth/x", "https://claude.ai/oauth/x?u=1", "https://anthropic.com/oauth/x", "https://claude.ai:8443/oauth/x"]) {
+    const r = await fetch(`${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(bad)}&redirect_uri=${encodeURIComponent(CLAUDE_CB)}&code_challenge=${"a".repeat(43)}&code_challenge_method=S256`);
+    ok(r.status === 400, `CIMD fetch limited to exact trusted hosts (${bad})`);
+  }
 
   console.log("— consent CSRF protection");
   ok(/^ghmcp-csrf=/.test(flow.csrfCookie) && /SameSite=Strict/i.test(flow.consent.headers.get("set-cookie") ?? ""), "consent page sets a SameSite=Strict CSRF cookie");
