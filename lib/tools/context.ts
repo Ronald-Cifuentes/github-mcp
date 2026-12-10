@@ -85,6 +85,11 @@ export const contextTools = [
         token_scopes: res.headers.get("x-oauth-scopes") ?? undefined,
         token_expires_at: res.headers.get("github-authentication-token-expiration") ?? undefined,
         linked_accounts: ctx.accounts.map((a) => a.login),
+        // Stated here too because a client may still hold a tool list cached before the `account` parameter existed.
+        account_selection:
+          ctx.accounts.length > 1
+            ? "Every tool accepts account=<login> to act as one of linked_accounts; without it, the first (primary) account is used."
+            : undefined,
       };
     },
   }),

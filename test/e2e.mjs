@@ -543,6 +543,7 @@ try {
   ok(toolsByName.list_accounts && !toolsByName.list_accounts.inputSchema?.properties?.account && toolsByName.list_accounts.annotations?.readOnlyHint === true, "list_accounts covers all accounts and is read-only");
   r = await callTool(multiTok.body.access_token, "get_me");
   ok(!r.isError && r.text.includes('"login": "Ronald-Cifuentes"') && r.text.includes("Ronald-Second"), "get_me acts as the primary account and lists the linked ones");
+  ok(r.text.includes("account=<login>"), "get_me explains how to pick an account (for clients with a cached tool list)");
   r = await callTool(multiTok.body.access_token, "get_me", { account: "@ronald-second" });
   ok(!r.isError && r.text.includes('"login": "Ronald-Second"'), "account= selects another linked account (case-insensitive, @ optional)");
   r = await callTool(multiTok.body.access_token, "create_repository", { name: "second-repo", account: "Ronald-Second" });
@@ -584,7 +585,7 @@ try {
   console.log("— tokens issued before multi-account support");
   const v1Access = await sealLikeServer("access", { gt: "gho_mocktoken", gs: "repo", gl: "Ronald-Cifuentes", gi: 123, cid: flow.client.client_id, sc: "github" }, 3600);
   r = await callTool(v1Access, "get_me");
-  ok(!r.isError && r.text.includes('"login": "Ronald-Cifuentes"') && r.text.includes('"linked_accounts"'), "an old access token still works");
+  ok(!r.isError && r.text.includes('"login": "Ronald-Cifuentes"') && r.text.includes('"linked_accounts"') && !r.text.includes("account_selection"), "an old access token still works");
   const v1Refresh = await sealLikeServer("refresh", { gt: "gho_mocktoken", gs: "repo", gl: "Ronald-Cifuentes", gi: 123, cid: flow.client.client_id, sc: "github" }, 3600);
   const v1Ref = await refreshWith(v1Refresh, flow.client.client_id);
   r = await callTool(v1Ref.body.access_token ?? "", "get_me");
