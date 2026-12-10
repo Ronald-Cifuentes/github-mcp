@@ -108,6 +108,11 @@ export default async function Home() {
           </li>
         </ul>
       </section>
+      <p style={{ color: "#9198a1", fontSize: 14, marginTop: 24 }}>
+        <a href="https://github.com/Ronald-Cifuentes/github-mcp" style={{ color: "inherit" }}>Código fuente</a> ·{" "}
+        <a href="/privacy" style={{ color: "inherit" }}>Privacidad</a> ·{" "}
+        <a href="https://github.com/Ronald-Cifuentes/github-mcp/blob/main/SECURITY.md" style={{ color: "inherit" }}>Seguridad</a>
+      </p>
     </main>
   );
 }

@@ -203,7 +203,7 @@ export const repoTools = [
     name: "delete_repository",
     title: "Eliminar repositorio",
     kind: "destructive",
-    description: "Permanently delete a repository. Irreversible: confirm with the user first. Requires the delete_repo scope.",
+    description: "Permanently deletes a repository (irreversible). Requires the delete_repo scope.",
     input: z.object({ owner, repo }),
     run: async (a, gh) => {
       await gh.delete("/repos/{owner}/{repo}", { pathParams: rp(a) });

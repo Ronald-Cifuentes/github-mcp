@@ -51,8 +51,8 @@ export const genericTools = [
     name: "github_api_read",
     title: "API GitHub: leer (GET)",
     kind: "read",
-    description: `Call ANY read-only GitHub REST API endpoint (GET/HEAD). Use it for anything the specialized tools don't cover.
-If you don't know the exact endpoint, call github_find_endpoints first (and github_endpoint_details for its parameters).
+    description: `Reads any endpoint of the GitHub REST API with GET/HEAD (docs: https://docs.github.com/rest), for data the specialized tools don't cover.
+github_find_endpoints and github_endpoint_details locate endpoints and their parameters.
 Supports automatic pagination (paginate=true), field selection (fields) and raw/diff/text formats via headers/format.`,
     input: z.object({
       path: pathSchema,
@@ -94,9 +94,10 @@ Supports automatic pagination (paginate=true), field selection (fields) and raw/
     name: "github_api_write",
     title: "API GitHub: escribir (POST/PUT/PATCH/DELETE)",
     kind: "destructive",
-    description: `Call ANY mutating GitHub REST API endpoint (POST, PUT, PATCH, DELETE): repository settings, collaborators, teams, org admin,
-rulesets, environments, packages, codespaces, deployments, checks, reactions, etc. Use github_find_endpoints/github_endpoint_details to find
-the endpoint and its body fields. For secrets use secrets_write (values must be encrypted); for file commits prefer push_files.
+    description: `Calls any mutating endpoint of the GitHub REST API (docs: https://docs.github.com/rest) with POST, PUT, PATCH or DELETE:
+repository settings, collaborators, teams, org admin, rulesets, environments, packages, codespaces, deployments, reactions, etc.
+github_find_endpoints and github_endpoint_details locate the endpoint and its body fields. Secrets go through secrets_write (values must be
+encrypted) and multi-file commits through push_files.
 Set uploads=true (or pass an uploads.github.com URL) for release asset uploads with body_base64.`,
     input: z.object({
       method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
@@ -132,7 +133,7 @@ Set uploads=true (or pass an uploads.github.com URL) for release asset uploads w
     name: "github_graphql_query",
     title: "GraphQL GitHub: consulta",
     kind: "read",
-    description: `Run a read-only GitHub GraphQL query (Projects v2, discussions, sponsors, complex cross-object reads, etc.).
+    description: `Runs a read-only query against the GitHub GraphQL API (docs: https://docs.github.com/graphql): Projects v2, discussions, sponsors, complex cross-object reads, etc.
 Mutations are rejected here; use github_graphql_mutation.`,
     input: z.object({
       query: z.string().min(1).describe("GraphQL query document"),
@@ -149,7 +150,7 @@ Mutations are rejected here; use github_graphql_mutation.`,
     name: "github_graphql_mutation",
     title: "GraphQL GitHub: mutación",
     kind: "destructive",
-    description: "Run a GitHub GraphQL mutation (e.g. Projects v2 items/fields, discussions, marking PRs ready/draft, enabling auto-merge).",
+    description: "Runs a mutation against the GitHub GraphQL API (docs: https://docs.github.com/graphql), e.g. Projects v2 items/fields, discussions, marking PRs ready/draft, enabling auto-merge.",
     input: z.object({
       query: z.string().min(1).describe("GraphQL mutation document"),
       variables: z.record(z.string(), z.unknown()).optional(),

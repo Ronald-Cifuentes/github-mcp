@@ -55,7 +55,15 @@ export class GithubApiError extends Error {
   }
 }
 
-const encodeParam = (v: string | number) => encodeURIComponent(String(v)).replace(/%2F/gi, "/");
+// Path params may contain "/" (file paths, refs) but never "." or ".." segments: those would let a crafted
+// argument escape the intended endpoint (e.g. contents/../../user/keys) once the URL is normalized.
+const encodeParam = (v: string | number) => {
+  const segments = String(v).split("/");
+  if (segments.some((seg) => seg === "." || seg === "..")) {
+    throw new Error(`Invalid path parameter: "." and ".." segments are not allowed (${String(v)})`);
+  }
+  return segments.map((seg) => encodeURIComponent(seg)).join("/");
+};
 
 export function expandPath(path: string, params: Record<string, string | number> = {}): string {
   const used = new Set<string>();

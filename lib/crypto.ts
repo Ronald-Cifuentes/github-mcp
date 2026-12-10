@@ -54,7 +54,12 @@ export async function unseal<T extends Record<string, unknown>>(
   token: string,
 ): Promise<T & { exp: number; iat: number }> {
   const { jwe } = await keys();
-  const { payload } = await jwtDecrypt(token, jwe, { clockTolerance: 30 });
+  if (token.length > 16384) throw new Error("token demasiado grande");
+  const { payload } = await jwtDecrypt(token, jwe, {
+    clockTolerance: 30,
+    keyManagementAlgorithms: ["dir"],
+    contentEncryptionAlgorithms: ["A256GCM"],
+  });
   if (payload.pur !== purpose) throw new Error(`token con propósito inesperado (${String(payload.pur)})`);
   return payload as T & { exp: number; iat: number };
 }

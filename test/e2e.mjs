@@ -87,11 +87,14 @@ async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset } 
     body: new URLSearchParams({ request: requestToken ?? "", decision: "approve", ...(preset ? { preset } : {}) }),
   });
   const ghAuthorize = new URL(approve.headers.get("location"));
-  const cookie = (approve.headers.get("set-cookie") ?? "").split(";")[0];
+  const setCookies = approve.headers.getSetCookie().map((c) => c.split(";")[0]);
+  const cookie = setCookies.find((c) => c.startsWith("ghmcp-consent=")) ?? "";
+  const flowCookie = setCookies.find((c) => c.startsWith("ghmcp-flow-")) ?? "";
   if (loginAs) ghAuthorize.searchParams.set("login_as", loginAs);
   const ghRedirect = await fetch(ghAuthorize, { redirect: "manual" });
-  const callback = await fetch(ghRedirect.headers.get("location"), { redirect: "manual" });
-  return { client, verifier, consent, html, approve, ghAuthorize, callback, cookie, authUrl, csrfCookie, requestToken };
+  const callbackUrl = ghRedirect.headers.get("location");
+  const callback = await fetch(callbackUrl, { redirect: "manual", headers: { cookie: flowCookie } });
+  return { client, verifier, consent, html, approve, ghAuthorize, callback, callbackUrl, cookie, flowCookie, authUrl, csrfCookie, requestToken };
 }
 
 async function rpc(token, body) {
@@ -142,6 +145,8 @@ try {
   const sse = await fetch(`${BASE}/mcp`, { headers: { accept: "text/event-stream" } });
   ok(sse.status === 401 && !(sse.headers.get("content-type") ?? "").includes("text/html"), "MCP clients still get the protocol 401");
 
+  const privacy = await fetch(`${BASE}/privacy`);
+  ok(privacy.status === 200 && (await privacy.text()).includes("Política de privacidad"), "privacy policy page");
   console.log("— registration policy");
   const evil = await fetch(`${BASE}/oauth/register`, {
     method: "POST",
@@ -159,7 +164,42 @@ try {
   ok(back.origin + back.pathname === CLAUDE_CB && back.searchParams.get("state") === "st-123" && back.searchParams.get("code"), "callback returns code + state to Claude");
   ok(back.searchParams.get("iss") === BASE, "iss parameter");
   ok(flow.html.includes("Control total") && flow.html.includes("delete_repo") && flow.html.includes(CLAUDE_CB), "consent shows presets, GitHub scopes and redirect URI");
-  ok(flow.ghAuthorize.searchParams.get("scope").includes("delete_repo"), "default preset = Control total");
+  ok(flow.ghAuthorize.searchParams.get("scope").includes("delete_repo") && flow.ghAuthorize.searchParams.get("scope").includes("admin:enterprise"), "default preset = Control total");
+
+  console.log("— callback must finish in the browser that started the flow (login CSRF)");
+  const replay = await oauthFlow();
+  const noCookie = await fetch(replay.callbackUrl.replace(/code=[^&]+/, "code=mock-code-2"), { redirect: "manual" });
+  ok(noCookie.status === 400 && (await noCookie.text()).includes("mismo navegador"), `callback without the flow cookie is rejected (${noCookie.status})`);
+  const secondFlow = await oauthFlow();
+  const crossed = await fetch(replay.callbackUrl, { redirect: "manual", headers: { cookie: secondFlow.flowCookie } });
+  ok(crossed.status === 400, "callback with another flow's cookie is rejected");
+  ok(/Max-Age=0/.test(replay.callback.headers.getSetCookie().join("\n")), "flow cookie is cleared after the callback");
+
+  console.log("— input hardening");
+  const tooMany = await fetch(`${BASE}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ redirect_uris: Array.from({ length: 11 }, (_, i) => `http://localhost:${4000 + i}/callback`) }),
+  });
+  ok(tooMany.status === 400, "DCR rejects more than 10 redirect URIs");
+  const huge = await fetch(`${BASE}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ redirect_uris: [CLAUDE_CB], client_name: "x".repeat(70000) }),
+  });
+  ok(huge.status === 413, `oversized registration body is rejected (${huge.status})`);
+  const bigToken = await fetch(`${BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=refresh_token&refresh_token=" + "a".repeat(70000),
+  });
+  ok(bigToken.status === 413, `oversized token request is rejected (${bigToken.status})`);
+  const weakPkce = new URL(flow.authUrl);
+  weakPkce.searchParams.set("code_challenge", "short");
+  const weakRes = await fetch(weakPkce, { redirect: "manual" });
+  ok(weakRes.status === 302 && new URL(weakRes.headers.get("location")).searchParams.get("error") === "invalid_request", "malformed PKCE challenge is rejected");
+  const evilCimdUser = await fetch(`${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent("https://claude.ai@evil.example/x")}&redirect_uri=${encodeURIComponent(CLAUDE_CB)}&code_challenge=${"a".repeat(43)}&code_challenge_method=S256`);
+  ok(evilCimdUser.status === 400, "CIMD client_id with userinfo/host tricks is rejected");
 
   console.log("— consent CSRF protection");
   ok(/^ghmcp-csrf=/.test(flow.csrfCookie) && /SameSite=Strict/i.test(flow.consent.headers.get("set-cookie") ?? ""), "consent page sets a SameSite=Strict CSRF cookie");
@@ -189,7 +229,7 @@ try {
   ok(postWrongCookie.status === 403, "approval with someone else's CSRF value is rejected");
 
   console.log("— remembered consent + presets");
-  ok(flow.cookie.startsWith("ghmcp-consent=") && /HttpOnly/i.test(flow.approve.headers.get("set-cookie")), "approval sets an HttpOnly consent cookie");
+  ok(flow.cookie.startsWith("ghmcp-consent=") && flow.approve.headers.getSetCookie().every((c) => /HttpOnly/i.test(c)), "approval sets HttpOnly consent + flow cookies");
   const again = await fetch(flow.authUrl, { redirect: "manual", headers: { cookie: flow.cookie } });
   const againLoc = new URL(again.headers.get("location") ?? "http://x/");
   ok(again.status === 302 && againLoc.pathname === "/login/oauth/authorize" && againLoc.searchParams.get("scope").includes("delete_repo"), "second connect skips the consent page");
@@ -259,6 +299,12 @@ try {
   const readNamed = tools.filter((t) => /(^(?!mark_).*_read$|^get_|^list_|^search_)/.test(t.name));
   const wrong = readNamed.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
   ok(wrong.length === 0, `every read/get/list/search tool is read-only (${wrong.join(", ") || "ok"})`);
+  const untitled = tools.filter((t) => !t.title && !t.annotations?.title).map((t) => t.name);
+  ok(untitled.length === 0, `every tool has a title (${untitled.join(", ") || "ok"})`);
+  const notFlagged = tools.filter((t) => t.annotations?.readOnlyHint !== true && t.annotations?.destructiveHint !== true).map((t) => t.name);
+  ok(notFlagged.length === 0, `every state-changing tool is annotated destructiveHint (${notFlagged.join(", ") || "ok"})`);
+  const generic = tools.filter((t) => /^github_(api|graphql)_/.test(t.name));
+  ok(generic.length === 4 && generic.every((t) => /https:\/\/docs\.github\.com\/(rest|graphql)/.test(t.description)), "custom query tools reference the GitHub API docs");
   const writeNamed = tools.filter((t) => /_write$/.test(t.name));
   ok(writeNamed.length >= 8 && writeNamed.every((t) => t.annotations?.readOnlyHint === false), `write tools are not read-only (${writeNamed.length})`);
 
@@ -294,6 +340,10 @@ try {
   ok(!r.isError && r.text.includes("/repos/{owner}/{repo}/actions/secrets/{secret_name}"), "github_find_endpoints");
   r = await call("github_endpoint_details", { operation: "POST /user/repos" });
   ok(!r.isError && r.text.includes("auto_init"), "github_endpoint_details");
+  r = await call("get_file_contents", { owner: "Ronald-Cifuentes", repo: "demo", path: "../../../user/keys" });
+  ok(r.isError && r.text.includes("Invalid path parameter"), `path traversal in a path parameter is blocked (${r.text.slice(0, 80)})`);
+  r = await call("create_or_update_file", { owner: "..", repo: "..", path: "user/following/x", content: "x", message: "m" });
+  ok(r.isError && r.text.includes("Invalid path parameter"), "traversal through owner/repo is blocked");
   r = await call("github_api_read", { path: "/user/repos", paginate: true, fields: ["full_name"] });
   ok(!r.isError && r.text.includes('"count": 3'), `github_api_read pagination (${r.text.slice(0, 60)})`);
   r = await call("github_api_read", { path: "/repos/{owner}/{repo}", path_params: { owner: "Ronald-Cifuentes", repo: "demo" } });

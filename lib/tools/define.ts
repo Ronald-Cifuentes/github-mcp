@@ -96,7 +96,7 @@ export function registerTools(server: McpServer, defs: ToolDef[]) {
         annotations: {
           title: def.title,
           readOnlyHint: def.kind === "read",
-          destructiveHint: def.kind === "destructive",
+          destructiveHint: def.kind !== "read",
           idempotentHint: def.kind === "read",
           openWorldHint: true,
         },

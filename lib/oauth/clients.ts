@@ -61,8 +61,13 @@ export class ClientError extends Error {
 
 export async function registerClient(body: Record<string, unknown>) {
   const redirectUris = body.redirect_uris;
-  if (!Array.isArray(redirectUris) || redirectUris.length === 0 || !redirectUris.every((u) => typeof u === "string")) {
-    throw new ClientError("invalid_redirect_uri", "redirect_uris es obligatorio");
+  if (
+    !Array.isArray(redirectUris) ||
+    redirectUris.length === 0 ||
+    redirectUris.length > 10 ||
+    !redirectUris.every((u) => typeof u === "string" && u.length <= 2048)
+  ) {
+    throw new ClientError("invalid_redirect_uri", "redirect_uris es obligatorio (máximo 10 URIs de hasta 2048 caracteres)");
   }
   const rejected = (redirectUris as string[]).filter((u) => !redirectAllowedByPolicy(u));
   if (rejected.length) {
@@ -94,12 +99,22 @@ export async function registerClient(body: Record<string, unknown>) {
 // ---------- CIMD ----------
 
 const cimdCache = new Map<string, { at: number; client: OAuthClient }>();
+const CIMD_CACHE_MAX = 200;
+
+function cacheCimd(clientId: string, client: OAuthClient) {
+  if (cimdCache.size >= CIMD_CACHE_MAX) {
+    const oldest = cimdCache.keys().next().value;
+    if (oldest !== undefined) cimdCache.delete(oldest);
+  }
+  cimdCache.set(clientId, { at: Date.now(), client });
+}
 
 async function fetchCimd(clientId: string): Promise<OAuthClient> {
   const cached = cimdCache.get(clientId);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.client;
   const url = safeUrl(clientId);
-  if (!url || url.protocol !== "https:") throw new ClientError("invalid_client", "client_id no es una URL https válida");
+  if (!url || url.protocol !== "https:" || clientId.length > 512 || url.username || url.password || url.port)
+    throw new ClientError("invalid_client", "client_id no es una URL https válida");
   const hostOk = config.cimdHosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
   if (!hostOk) throw new ClientError("invalid_client", `Host de client_id no permitido: ${url.hostname}`);
   let doc: Record<string, unknown>;
@@ -117,7 +132,7 @@ async function fetchCimd(clientId: string): Promise<OAuthClient> {
       confidential: false,
       kind: "cimd",
     };
-    cimdCache.set(clientId, { at: Date.now(), client: fallback });
+    cacheCimd(clientId, fallback);
     return fallback;
   }
   if (doc.client_id !== clientId) throw new ClientError("invalid_client", "El documento del cliente no coincide con su client_id");
@@ -129,7 +144,7 @@ async function fetchCimd(clientId: string): Promise<OAuthClient> {
     confidential: false,
     kind: "cimd",
   };
-  cimdCache.set(clientId, { at: Date.now(), client });
+  cacheCimd(clientId, client);
   return client;
 }
 

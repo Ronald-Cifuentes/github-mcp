@@ -38,6 +38,8 @@ export const DEFAULT_GITHUB_SCOPES = [
   "codespace",
   "security_events",
   "read:audit_log",
+  "admin:enterprise",
+  "manage_billing:copilot",
 ].join(" ");
 
 // Preset "Estándar": todo lo habitual (repos, PRs, issues, Actions, proyectos, gists, notificaciones, alertas)

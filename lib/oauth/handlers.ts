@@ -68,9 +68,11 @@ export async function handleRegister(req: Request) {
   if (!config.oauthConfigured) return oauthError("temporarily_unavailable", "El servidor aún no tiene GitHub OAuth configurado", 503);
   let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    return oauthError("invalid_client_metadata", "El cuerpo debe ser JSON");
+    body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("not an object");
+  } catch (e) {
+    if (e instanceof ClientError) return oauthError(e.code, e.message, 413);
+    return oauthError("invalid_client_metadata", "El cuerpo debe ser un objeto JSON");
   }
   try {
     const registered = await registerClient(body);
@@ -94,6 +96,7 @@ interface AuthRequest extends Record<string, unknown> {
   cn: string;
   gp?: ScopePreset;
   xs?: string;
+  sb?: string;
 }
 
 function normalizeScope(scope: string | null): string {
@@ -164,14 +167,29 @@ async function readConsents(req: Request, base: string): Promise<ConsentEntry[]>
   return Array.isArray(data?.e) ? data.e : [];
 }
 
-function githubRedirect(base: string, ghState: string, preset: ScopePreset | undefined, status: number, extraHeaders: Record<string, string> = {}) {
+// The GitHub "state" is bound to the browser that approved (MCP security best practices): a random nonce goes
+// inside the sealed state and into a short-lived cookie; the callback only proceeds when both match, so a
+// callback URL replayed into another browser (login CSRF) is rejected.
+const flowCookiePrefix = (base: string) => (base.startsWith("https://") ? "__Host-ghmcp-flow-" : "ghmcp-flow-");
+const FLOW_TTL = 15 * 60;
+
+function randomToken(bytes = 18) {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
+}
+
+async function startGithubFlow(base: string, authReq: AuthRequest, preset: ScopePreset, status: number, extraCookies: string[] = []) {
+  const sb = randomToken();
+  const ghState = await seal("ghstate", { ...authReq, gp: preset, sb }, FLOW_TTL);
   const gh = new URL(`${config.githubWebUrl}/login/oauth/authorize`);
   gh.searchParams.set("client_id", config.githubClientId);
   gh.searchParams.set("redirect_uri", `${base}/oauth/callback`);
   gh.searchParams.set("scope", config.scopesFor(preset));
   gh.searchParams.set("state", ghState);
   gh.searchParams.set("allow_signup", "false");
-  return new Response(null, { status, headers: { Location: gh.toString(), "Cache-Control": "no-store", ...extraHeaders } });
+  const headers = new Headers({ Location: gh.toString(), "Cache-Control": "no-store" });
+  headers.append("Set-Cookie", setCookie(base, `${flowCookiePrefix(base)}${sb.slice(0, 12)}`, sb, FLOW_TTL, "Lax"));
+  for (const c of extraCookies) headers.append("Set-Cookie", c);
+  return new Response(null, { status, headers });
 }
 
 export async function handleForgetConsent(req: Request) {
@@ -207,9 +225,10 @@ export async function handleAuthorizeGet(req: Request) {
 
   if (p.get("response_type") !== "code") return fail("unsupported_response_type", "Solo se admite response_type=code");
   const challenge = p.get("code_challenge");
-  if (!challenge || (p.get("code_challenge_method") ?? "plain") !== "S256") {
-    return fail("invalid_request", "PKCE S256 es obligatorio");
+  if (!challenge || (p.get("code_challenge_method") ?? "plain") !== "S256" || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) {
+    return fail("invalid_request", "PKCE S256 es obligatorio (code_challenge de 43 a 128 caracteres base64url)");
   }
+  if ((p.get("state") ?? "").length > 1024) return fail("invalid_request", "state demasiado largo");
   const resource = p.get("resource") ?? undefined;
   if (resource && resource.replace(/\/+$/, "") !== `${base}${MCP_PATH}` && resource.replace(/\/+$/, "") !== base) {
     return fail("invalid_target", `Recurso desconocido: ${resource}`);
@@ -227,8 +246,7 @@ export async function handleAuthorizeGet(req: Request) {
   const remembered = (await readConsents(req, base)).find((e) => e.k === key);
   if (remembered) {
     log(`authorize auto-approved (remembered) client=${client.kind}:${client.name} preset=${remembered.p}`);
-    const ghState = await seal("ghstate", { ...authReq, gp: remembered.p }, 15 * 60);
-    return githubRedirect(base, ghState, remembered.p, 302);
+    return startGithubFlow(base, authReq, remembered.p, 302);
   }
   const csrf = csrfValue(req, base);
   const requestToken = await seal("authreq", { ...authReq, xs: csrf.value }, 15 * 60);
@@ -248,6 +266,7 @@ export async function handleAuthorizeGet(req: Request) {
 export async function handleAuthorizePost(req: Request) {
   if (!config.oauthConfigured) return setupMissingPage();
   const base = baseUrlFor(req);
+  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY) return errorPage("Solicitud no válida", "Cuerpo demasiado grande", 413);
   const form = await req.formData().catch(() => null);
   const authReq = await tryUnseal<AuthRequest>("authreq", form?.get("request")?.toString());
   if (!authReq) return errorPage("Solicitud expirada", "La solicitud de autorización expiró o no es válida. Vuelve a conectar desde Claude.");
@@ -266,11 +285,11 @@ export async function handleAuthorizePost(req: Request) {
   }
   const preset: ScopePreset = form?.get("preset") === "standard" ? "standard" : "full";
   log(`authorize approved client=${authReq.cn} preset=${preset}`);
-  const ghState = await seal("ghstate", { ...authReq, gp: preset }, 15 * 60);
   const key = await consentKey(authReq.cid, authReq.ru);
   const entries = [{ k: key, p: preset }, ...(await readConsents(req, base)).filter((e) => e.k !== key)].slice(0, 20);
   const cookie = cookieHeader(base, await seal("consent", { e: entries }, CONSENT_TTL), CONSENT_TTL);
-  return githubRedirect(base, ghState, preset, 303, { "Set-Cookie": cookie });
+  const { xs: _csrf, ...cleanReq } = authReq;
+  return startGithubFlow(base, cleanReq as AuthRequest, preset, 303, [cookie]);
 }
 
 // ---------- Retorno desde GitHub ----------
@@ -281,7 +300,22 @@ export async function handleCallback(req: Request) {
   const p = new URL(req.url).searchParams;
   const authReq = await tryUnseal<AuthRequest>("ghstate", p.get("state"));
   if (!authReq) return errorPage("Sesión de autorización no válida", "El parámetro state expiró o fue alterado. Vuelve a conectar desde Claude.");
-  const back = (params: Record<string, string | undefined>) => redirectWithParams(authReq.ru, { ...params, state: authReq.st, iss: base });
+  const flowCookie = authReq.sb ? `${flowCookiePrefix(base)}${authReq.sb.slice(0, 12)}` : "";
+  const bound = authReq.sb ? cookieValue(req, flowCookie) : undefined;
+  if (!authReq.sb || !bound || !timingSafeEqual(bound, authReq.sb)) {
+    log(`callback rejected: flow not started in this browser (cookie ${bound ? "mismatch" : "missing"})`);
+    return errorPage(
+      "Autorización no iniciada en este navegador",
+      "Por seguridad, la conexión debe terminar en el mismo navegador donde empezó. Vuelve a conectar desde Claude.",
+      400,
+    );
+  }
+  const clearFlow = setCookie(base, flowCookie, "", 0, "Lax");
+  const back = (params: Record<string, string | undefined>) => {
+    const res = redirectWithParams(authReq.ru, { ...params, state: authReq.st, iss: base });
+    res.headers.append("Set-Cookie", clearFlow);
+    return res;
+  };
 
   const ghError = p.get("error");
   if (ghError) return back({ error: "access_denied", error_description: p.get("error_description") ?? ghError });
@@ -302,10 +336,11 @@ export async function handleCallback(req: Request) {
     return errorPage("Cuenta no autorizada", `La cuenta de GitHub «${identity.login}» no está en ALLOWED_GITHUB_USERS.`, 403);
   }
   log(`callback ok login=${identity.login} scopes=${scopes || identity.scopes}`);
+  const { sb: _sb, gp: _gp, ...codeReq } = authReq;
   const ourCode = await seal(
     "code",
-    { ...authReq, gt: token, gs: scopes || identity.scopes, gl: identity.login, gi: identity.id },
-    5 * 60,
+    { ...codeReq, gt: token, gs: scopes || identity.scopes, gl: identity.login, gi: identity.id },
+    120,
   );
   return back({ code: ourCode });
 }
@@ -322,15 +357,30 @@ interface Grant extends Record<string, unknown> {
   res?: string;
 }
 
+const MAX_BODY = 64 * 1024;
+
+async function readBody(req: Request): Promise<string> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY) throw new ClientError("invalid_request", "Cuerpo demasiado grande");
+  const text = await req.text();
+  if (text.length > MAX_BODY) throw new ClientError("invalid_request", "Cuerpo demasiado grande");
+  return text;
+}
+
 async function readParams(req: Request): Promise<URLSearchParams> {
   const type = req.headers.get("content-type") ?? "";
   if (type.includes("application/json")) {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    let body: Record<string, unknown> = {};
+    try {
+      body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+    } catch (e) {
+      if (e instanceof ClientError) throw e;
+    }
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(body)) if (v !== undefined && v !== null) params.set(k, String(v));
     return params;
   }
-  return new URLSearchParams(await req.text());
+  return new URLSearchParams(await readBody(req));
 }
 
 function basicCredentials(req: Request): { id: string; secret: string } | null {
@@ -374,7 +424,12 @@ async function issueTokens(grant: Grant) {
 
 export async function handleToken(req: Request) {
   if (!config.oauthConfigured) return oauthError("temporarily_unavailable", "GitHub OAuth no está configurado", 503);
-  const params = await readParams(req);
+  let params: URLSearchParams;
+  try {
+    params = await readParams(req);
+  } catch (e) {
+    return oauthError("invalid_request", e instanceof Error ? e.message : "Solicitud no válida", 413);
+  }
   let client: OAuthClient;
   try {
     client = await authenticateClient(req, params);
@@ -413,7 +468,12 @@ export async function handleToken(req: Request) {
 // ---------- Revocación ----------
 
 export async function handleRevoke(req: Request) {
-  const params = await readParams(req);
+  let params: URLSearchParams;
+  try {
+    params = await readParams(req);
+  } catch (e) {
+    return oauthError("invalid_request", e instanceof Error ? e.message : "Solicitud no válida", 413);
+  }
   const token = params.get("token");
   const grant = (await tryUnseal<Grant>("access", token)) ?? (await tryUnseal<Grant>("refresh", token));
   if (grant) await revokeGithubToken(grant.gt).catch(() => false);

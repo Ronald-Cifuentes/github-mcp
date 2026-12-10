@@ -1,5 +1,12 @@
 # GitHub MCP · servidor unificado
 
+> **English:** an open-source remote MCP server that lets Claude (or any MCP client) operate GitHub with each user's own account
+> through OAuth: 100 tools plus full REST/GraphQL access. Use the hosted instance at `https://mcp-github.vercel.app/mcp`, or deploy
+> your own copy with the button below (you'll need a GitHub OAuth App). Security model and known limits: [SECURITY.md](SECURITY.md).
+> Privacy: <https://mcp-github.vercel.app/privacy>. Not affiliated with GitHub or Anthropic.
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FRonald-Cifuentes%2Fgithub-mcp&env=GITHUB_CLIENT_ID,GITHUB_CLIENT_SECRET,TOKEN_SECRET&envDescription=GitHub%20OAuth%20App%20client%20ID%20and%20secret%2C%20plus%20a%20long%20random%20TOKEN_SECRET&envLink=https%3A%2F%2Fgithub.com%2FRonald-Cifuentes%2Fgithub-mcp%2Fblob%2Fmain%2FSECURITY.md&project-name=github-mcp&repository-name=github-mcp)
+
 Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo GitHub** con tu cuenta. Reúne en un solo conector:
 
 - **Las herramientas del servidor oficial de GitHub** (mismos nombres: `get_file_contents`, `push_files`, `issue_write`, `pull_request_read`, `actions_list`…).
@@ -24,6 +31,8 @@ Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su pr
 
 ## Seguridad
 
+Detalle completo, límites conocidos y cómo reportar vulnerabilidades: [SECURITY.md](SECURITY.md). Privacidad: <https://mcp-github.vercel.app/privacy>.
+
 - **OAuth 2.1 con GitHub como identidad**: Claude obtiene un token propio del servidor (cifrado, ligado a tu usuario); el token de GitHub nunca se expone.
 - **Cada usuario usa su propia cuenta**: el servidor guarda el token de GitHub de cada persona solo dentro de su propio token cifrado. Opcionalmente, `ALLOWED_GITHUB_USERS` restringe quién puede conectarse (vacío o `*` = cualquiera); las cuentas no permitidas se rechazan y su token se revoca.
 - Redirecciones permitidas solo hacia Claude (`https://claude.ai/api/mcp/auth_callback`) y loopback (Claude Code). PKCE S256 obligatorio.
@@ -36,7 +45,7 @@ Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su pr
 
 ## Desplegar tu propia copia en Vercel (solo quien opera el servidor, una vez)
 
-1. **Importa el repo** en <https://vercel.com/new> (framework: Next.js, sin cambios). Anota el dominio de producción, p. ej. `https://github-mcp-xxxx.vercel.app`.
+1. **Importa el repo** con el botón *Deploy with Vercel* de arriba o en <https://vercel.com/new> (framework: Next.js, sin cambios). Anota el dominio de producción, p. ej. `https://github-mcp-xxxx.vercel.app`.
 2. **Crea una GitHub OAuth App** en <https://github.com/settings/applications/new>:
    - *Homepage URL*: `https://TU-DOMINIO`
    - *Authorization callback URL*: `https://TU-DOMINIO/oauth/callback`
