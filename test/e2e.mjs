@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { EncryptJWT } from "jose";
+import { EncryptJWT, jwtDecrypt } from "jose";
 
 const PORT = 3999;
 const MOCK = 4010;
@@ -100,16 +100,22 @@ async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset, m
   return { client, verifier, consent, html, approve, ghAuthorize, callback, callbackUrl, cookie, flowCookie, authUrl, csrfCookie, requestToken };
 }
 
-// Seals a token exactly like the server (HKDF-derived key, JWE dir + A256GCM) to test tokens from earlier versions.
-async function sealLikeServer(purpose, payload, ttl) {
+// Seals and opens tokens exactly like the server (HKDF-derived key, JWE dir + A256GCM) to test tokens from earlier versions.
+async function serverKey() {
   const enc = new TextEncoder();
   const ikm = await crypto.subtle.importKey("raw", enc.encode(env.GITHUB_CLIENT_SECRET), "HKDF", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: enc.encode("github-mcp/v1"), info: enc.encode("jwe") }, ikm, 256);
+  return new Uint8Array(bits);
+}
+async function sealLikeServer(purpose, payload, ttl) {
   return new EncryptJWT({ ...payload, pur: purpose })
     .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setIssuedAt()
     .setExpirationTime(Math.floor(Date.now() / 1000) + ttl)
-    .encrypt(new Uint8Array(bits));
+    .encrypt(await serverKey());
+}
+async function openLikeServer(token) {
+  return (await jwtDecrypt(token, await serverKey())).payload;
 }
 
 /** Minimal cookie jar: keeps name=value pairs and applies deletions (Max-Age=0). */
@@ -566,8 +572,9 @@ try {
   ok(revMulti.status === 200 && /\[oauth\] revoke login=Ronald-Cifuentes github=revoked login=Ronald-Second github=revoked/.test(appStdout), "revoking the connection revokes every linked account at GitHub");
 
   console.log("— consent saved before multi-account support");
-  const oldConsentKey = (b64url(createHash("sha256").update(`${flow.client.client_id}|${CLAUDE_CB}`).digest())).slice(0, 22);
-  const oldConsent = await sealLikeServer("consent", { e: [{ k: oldConsentKey, p: "standard" }] }, 3600);
+  // Rewrite a decision the server just saved into the format earlier versions used (no `m`).
+  const savedConsent = await openLikeServer(decodeURIComponent(flow.cookie.slice("ghmcp-consent=".length)));
+  const oldConsent = await sealLikeServer("consent", { e: savedConsent.e.map((entry) => ({ k: entry.k, p: "standard" })) }, 3600);
   const oldRes = await fetch(flow.authUrl, { redirect: "manual", headers: { cookie: `ghmcp-consent=${encodeURIComponent(oldConsent)}` } });
   const oldHtml = await oldRes.text();
   ok(oldRes.status === 200 && oldHtml.includes('name="multi"') && /value="standard" checked/.test(oldHtml), "an old saved decision shows the page once, with its preset preselected");
