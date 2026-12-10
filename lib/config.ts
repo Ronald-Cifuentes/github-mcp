@@ -1,4 +1,8 @@
-// Configuración leída de variables de entorno (Vercel → Settings → Environment Variables).
+// Configuración leída de variables de entorno (Vercel → Settings → Environment Variables),
+// con respaldo en mcp.config.json para los valores NO secretos (usuarios permitidos, client ID).
+import fileConfig from "../mcp.config.json";
+
+const file = fileConfig as { allowedGithubUsers?: string[]; githubClientId?: string };
 
 const list = (value: string | undefined): string[] =>
   (value ?? "")
@@ -43,14 +47,16 @@ function vercelBaseUrl(): string | undefined {
 
 export const config = {
   get githubClientId() {
-    return process.env.GITHUB_CLIENT_ID?.trim() || "";
+    return process.env.GITHUB_CLIENT_ID?.trim() || file.githubClientId?.trim() || "";
   },
   get githubClientSecret() {
     return process.env.GITHUB_CLIENT_SECRET?.trim() || "";
   },
   /** Logins de GitHub que pueden autorizar el conector (minúsculas). */
   get allowedUsers(): string[] {
-    return list(process.env.ALLOWED_GITHUB_USERS).map((s) => s.toLowerCase().replace(/^@/, ""));
+    const fromEnv = list(process.env.ALLOWED_GITHUB_USERS);
+    const source = fromEnv.length ? fromEnv : (file.allowedGithubUsers ?? []);
+    return source.map((s) => s.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
   },
   get githubScopes() {
     return process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_GITHUB_SCOPES;

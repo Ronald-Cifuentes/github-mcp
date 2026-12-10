@@ -25,7 +25,7 @@ Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo 
    - *Homepage URL*: `https://TU-DOMINIO`
    - *Authorization callback URL*: `https://TU-DOMINIO/oauth/callback`
    - Pulsa *Generate a new client secret*.
-3. **Variables de entorno** en Vercel → *Settings → Environment Variables*:
+3. **Variables de entorno** en Vercel → *Settings → Environment Variables* (los valores no secretos, `ALLOWED_GITHUB_USERS` y `GITHUB_CLIENT_ID`, también pueden ir en `mcp.config.json`; las variables de entorno tienen prioridad):
 
    | Variable | Valor |
    | --- | --- |
