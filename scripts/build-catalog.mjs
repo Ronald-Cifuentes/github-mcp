@@ -25,9 +25,14 @@ const resolve = (obj, depth = 0) => {
 
 const clean = (s, max = 140) => {
   if (!s) return "";
-  let t = String(s)
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
+  let t = String(s).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  // Strip tags until nothing changes (a single pass can leave "<scr<b>ipt>" → "<script>"), then any stray brackets.
+  let previous;
+  do {
+    previous = t;
+    t = t.replace(/<[^>]*>/g, "");
+  } while (t !== previous);
+  t = t
     .replace(/[<>]/g, "")
     .replace(/\*\*|`/g, "")
     .replace(/\s+/g, " ")

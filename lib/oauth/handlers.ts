@@ -25,7 +25,12 @@ const oauthError = (error: string, description: string, status = 400) => {
   console.log(`[oauth] ${logSafe(`error ${status} ${error}: ${description}`)}`);
   return json({ error, error_description: description }, status);
 };
-export const logSafe = (value: string) => value.replace(/\r|\n/g, " ").replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " ").slice(0, 500);
+export const logSafe = (value: string) =>
+  value
+    .replace(/\n/g, "")
+    .replace(/\r/g, "")
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, "")
+    .slice(0, 500);
 const log = (msg: string) => console.log(`[oauth] ${logSafe(msg)}`);
 
 // ---------- Metadatos ----------
