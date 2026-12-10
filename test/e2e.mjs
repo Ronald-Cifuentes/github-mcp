@@ -599,6 +599,7 @@ try {
   const expTok = await exchangeCode(expBack.searchParams.get("code"), exp.client.client_id, exp.verifier);
   ok(expTok.status === 200 && expTok.body.expires_in <= 1500 && expTok.body.expires_in > 1400, `the access token ends before the GitHub token inside it (${expTok.body.expires_in}s)`);
   ok(/callback ok login=Ronald-Exp .*expiring=yes\(refreshable\)/.test(appStdout), "the callback records that GitHub issued a refreshable token");
+  ok(/token issued \(authorization_code\) login=Ronald-Exp accounts=Ronald-Exp access_ttl=1[45]\d\ds github_expires=20\d\d-.+ refreshable=1\/1/.test(appStdout), "logs show the access token lifetime and the GitHub expiry");
   r = await callTool(expTok.body.access_token, "get_me");
   ok(!r.isError && r.text.includes("Ronald-Exp") && r.text.includes("token_expires_at"), "get_me shows when the GitHub token expires");
   const chain0 = await (await fetch(`http://127.0.0.1:${MOCK}/__chain`)).json();

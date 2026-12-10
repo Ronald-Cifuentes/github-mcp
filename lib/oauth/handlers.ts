@@ -583,6 +583,13 @@ async function authenticateClient(req: Request, params: URLSearchParams): Promis
   return client;
 }
 
+/** For logs: how long the next access token lives and when the earliest GitHub token inside expires. */
+function lifetimes(accounts: Account[]) {
+  const expiries = accounts.map((a) => a.e).filter((e): e is number => typeof e === "number");
+  const github = expiries.length ? new Date(Math.min(...expiries) * 1000).toISOString() : "none";
+  return `access_ttl=${accessTtlFor(accounts)}s github_expires=${github} refreshable=${accounts.filter((a) => a.r).length}/${accounts.length}`;
+}
+
 async function issueTokens(grant: Pick<Grant, "gs" | "cid" | "sc" | "res">, accounts: Account[]) {
   const primary = accounts[0];
   const clean: Grant = { a: accounts, gt: primary.t, gs: grant.gs, gl: primary.l, gi: primary.i, cid: grant.cid, sc: grant.sc, res: grant.res };
@@ -625,7 +632,7 @@ export async function handleToken(req: Request) {
     if (!verifier || (await sha256Base64Url(verifier)) !== code.cc) return oauthError("invalid_grant", "code_verifier no válido (PKCE)");
     const accounts = accountsOf(code);
     if (!accounts.length || !accounts.every((a) => isAllowedLogin(a.l))) return oauthError("invalid_grant", "Cuenta no autorizada");
-    log(`token issued (authorization_code) login=${accounts[0].l} accounts=${accounts.map((a) => a.l).join(",")}`);
+    log(`token issued (authorization_code) login=${accounts[0].l} accounts=${accounts.map((a) => a.l).join(",")} ${lifetimes(accounts)}`);
     return issueTokens(code, accounts);
   }
 
@@ -647,7 +654,9 @@ export async function handleToken(req: Request) {
     if (!kept.length) {
       return oauthError("invalid_grant", "GitHub ya no acepta esta autorización (revocada o caducada); vuelve a conectar el conector");
     }
-    log(`token refreshed login=${kept[0].l} accounts=${kept.map((a) => a.l).join(",")}${renewed ? ` github_renewed=${renewed}` : ""}`);
+    log(
+      `token refreshed login=${kept[0].l} accounts=${kept.map((a) => a.l).join(",")}${renewed ? ` github_renewed=${renewed}` : ""} ${lifetimes(kept)}`,
+    );
     // gs describes the primary account's scopes; if that account was dropped, the new primary's are unknown here.
     return issueTokens(kept[0].i === before[0]?.i ? grant : { ...grant, gs: "" }, kept);
   }
