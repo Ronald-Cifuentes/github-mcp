@@ -495,6 +495,8 @@ try {
     ok(appStdout.includes(`[oauth] ${expected} ua=e2e-revoke`), `revoke ${label} leaves a log line`);
   }
   ok(!appStdout.includes(refreshed.access_token), "revoke logs never contain the token");
+  ok(/\[mcp\] POST 200 rpc=tools\/list tools=101 auth=bearer/.test(appStdout), "logs name the JSON-RPC method and how many tools tools/list returns");
+  ok(/rpc=tools\/call:secrets_write /.test(appStdout) && !appStdout.includes("s3cr3t-value"), "logs name the tool called but never its arguments");
 
   console.log("— several GitHub accounts in one connection");
   const consentHtml = (await oauthFlow()).html;

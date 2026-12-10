@@ -3,7 +3,7 @@ import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { baseUrlFor, claudeInstallLink, config, MCP_PATH, SERVER_NAME, SERVER_VERSION } from "./config";
 import { logSafe, verifyMcpToken } from "./oauth/handlers";
 import { mcpHelpPage } from "./oauth/html";
-import { registerAllTools, SERVER_INSTRUCTIONS } from "./tools";
+import { ALL_TOOLS, registerAllTools, SERVER_INSTRUCTIONS } from "./tools";
 
 const mcpHandler = createMcpHandler(
   (server) => {
@@ -24,6 +24,24 @@ function isBrowserNavigation(req: Request) {
   return req.headers.get("sec-fetch-dest") === "document" || (accept.includes("text/html") && !accept.includes("text/event-stream"));
 }
 
+/** JSON-RPC methods of a request (tool names for tools/call), for the log line; never arguments. */
+async function rpcMethods(req: Request): Promise<string> {
+  if (req.method !== "POST") return "-";
+  if (Number(req.headers.get("content-length") ?? "0") > 256 * 1024) return "?";
+  try {
+    const body: unknown = JSON.parse(await req.clone().text());
+    return (Array.isArray(body) ? body : [body])
+      .map((m: { method?: unknown; params?: { name?: unknown } }) => {
+        if (typeof m?.method !== "string") return "response";
+        return m.method === "tools/call" && typeof m.params?.name === "string" ? `tools/call:${m.params.name}` : m.method;
+      })
+      .join(",")
+      .slice(0, 200);
+  } catch {
+    return "?";
+  }
+}
+
 export async function handleMcp(req: Request): Promise<Response> {
   const configuredBase = config.baseUrl;
   if (isBrowserNavigation(req)) {
@@ -41,10 +59,12 @@ export async function handleMcp(req: Request): Promise<Response> {
     resourceMetadataPath: `/.well-known/oauth-protected-resource${MCP_PATH}`,
     ...(configuredBase ? { resourceUrl: configuredBase } : {}),
   });
+  const methods = await rpcMethods(req);
   const res = await authed(req);
-  // One line per request (no tokens) to diagnose client connections from Vercel's runtime logs.
+  // One line per request (no tokens, no arguments) to diagnose client connections from Vercel's runtime logs.
+  const listed = methods.split(",").includes("tools/list") ? ` tools=${ALL_TOOLS.length}` : "";
   console.log(
-    `[mcp] ${req.method} ${res.status} auth=${req.headers.has("authorization") ? "bearer" : "none"} ua=${logSafe((req.headers.get("user-agent") ?? "").slice(0, 60))}`,
+    `[mcp] ${req.method} ${res.status} rpc=${logSafe(methods)}${listed} auth=${req.headers.has("authorization") ? "bearer" : "none"} ua=${logSafe((req.headers.get("user-agent") ?? "").slice(0, 60))}`,
   );
   return res;
 }

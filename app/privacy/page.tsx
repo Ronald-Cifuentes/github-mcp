@@ -27,7 +27,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Registros técnicos</b> (Vercel): eventos de conexión con tu usuario de GitHub y los permisos concedidos, y por cada
-          petición MCP el método, el código de respuesta y el agente de usuario. Nunca tokens ni contenido. Se conservan según la
+          petición MCP el método (por ejemplo <code>tools/list</code> o el nombre de la herramienta llamada), el código de respuesta y el
+          agente de usuario. Nunca tokens, argumentos ni contenido. Se conservan según la
           retención de registros de Vercel.
         </li>
         <li>
@@ -74,8 +75,8 @@ export default function Privacy() {
         The server stores nothing between requests. Your GitHub OAuth tokens (one per linked account, plus GitHub's refresh token when
         GitHub issues expiring tokens) are kept only encrypted (AES-256-GCM) inside the tokens held by your MCP client and are decrypted
         in memory to call the GitHub API or renew them. Requests and responses pass through transiently.
-        Vercel runtime logs record connection events (GitHub login and granted scopes) and per-request method, status and user agent,
-        never tokens or content. Cookies are HttpOnly and limited to remembered consent (1 year), CSRF protection (24 h) and binding the
+        Vercel runtime logs record connection events (GitHub login and granted scopes) and per-request MCP method (such as the name of
+        the tool called), status and user agent, never tokens, arguments or content. Cookies are HttpOnly and limited to remembered consent (1 year), CSRF protection (24 h) and binding the
         login to the same browser (15 min) and, only while you link several accounts, one encrypted cookie per authorized account
         (15 min, deleted when you finish or cancel); no analytics or tracking. Third parties: GitHub, Vercel and your MCP client. Revoke access
         at github.com/settings/applications. Contact: the repository issues; security reports through private vulnerability reporting.
