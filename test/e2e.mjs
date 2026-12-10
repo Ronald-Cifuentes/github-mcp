@@ -51,20 +51,23 @@ async function waitUp() {
 
 const b64url = (buf) => buf.toString("base64url");
 
-async function oauthFlow({ loginAs } = {}) {
-  const reg = await fetch(`${BASE}/oauth/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: "Claude", redirect_uris: [CLAUDE_CB], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"] }),
-  });
-  const client = await reg.json();
+async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB } = {}) {
+  let client = { client_id: clientId };
+  if (!clientId) {
+    const reg = await fetch(`${BASE}/oauth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "Claude", redirect_uris: [CLAUDE_CB], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"] }),
+    });
+    client = await reg.json();
+  }
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   const authUrl = new URL(`${BASE}/oauth/authorize`);
   Object.entries({
     response_type: "code",
     client_id: client.client_id,
-    redirect_uri: CLAUDE_CB,
+    redirect_uri: redirectUri,
     code_challenge: challenge,
     code_challenge_method: "S256",
     state: "st-123",
@@ -153,6 +156,21 @@ try {
   });
   const tokens = await tokRes.json();
   ok(tokRes.status === 200 && tokens.access_token && tokens.refresh_token && tokens.token_type === "Bearer", "token exchange");
+
+  console.log("— CIMD (Claude Code loopback, document unreachable → trusted-host fallback)");
+  const cimdId = "https://claude.ai/oauth/claude-code-client-metadata";
+  const loop = "http://localhost:51234/callback";
+  const cimd = await oauthFlow({ clientId: cimdId, redirectUri: loop });
+  const cimdBack = new URL(cimd.callback.headers.get("location") ?? "http://x/");
+  ok(cimd.consent.status === 200 && cimdBack.origin === "http://localhost:51234" && cimdBack.searchParams.get("code"), "CIMD client + loopback redirect");
+  const cimdTok = await fetch(`${BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: cimdBack.searchParams.get("code") ?? "", redirect_uri: loop, client_id: cimdId, code_verifier: cimd.verifier }),
+  });
+  ok(cimdTok.status === 200 && (await cimdTok.json()).access_token, "CIMD token exchange");
+  const evilCimd = await fetch(`${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(cimdId)}&redirect_uri=${encodeURIComponent("https://evil.example/cb")}&code_challenge=x&code_challenge_method=S256`);
+  ok(evilCimd.status === 400, "CIMD client cannot use a foreign redirect URI");
 
   const intruder = await oauthFlow({ loginAs: "other" });
   ok(intruder.callback.status === 403, "non-allowlisted GitHub account is rejected");

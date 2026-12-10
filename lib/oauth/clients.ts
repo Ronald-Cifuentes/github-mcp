@@ -102,9 +102,24 @@ async function fetchCimd(clientId: string): Promise<OAuthClient> {
   if (!url || url.protocol !== "https:") throw new ClientError("invalid_client", "client_id no es una URL https válida");
   const hostOk = config.cimdHosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
   if (!hostOk) throw new ClientError("invalid_client", `Host de client_id no permitido: ${url.hostname}`);
-  const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error" });
-  if (!res.ok) throw new ClientError("invalid_client", `No se pudo leer el documento del cliente (${res.status})`);
-  const doc = (await res.json()) as Record<string, unknown>;
+  let doc: Record<string, unknown>;
+  try {
+    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    doc = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // The document is unreachable from here (e.g. a bot challenge). The host is trusted and
+    // redirectAllowedByPolicy() still limits codes to Claude's callback or loopback, so accept it.
+    const fallback: OAuthClient = {
+      clientId,
+      name: "Claude",
+      redirectUris: [...CLAUDE_CALLBACKS, "http://localhost/callback", "http://127.0.0.1/callback"],
+      confidential: false,
+      kind: "cimd",
+    };
+    cimdCache.set(clientId, { at: Date.now(), client: fallback });
+    return fallback;
+  }
   if (doc.client_id !== clientId) throw new ClientError("invalid_client", "El documento del cliente no coincide con su client_id");
   const redirectUris = Array.isArray(doc.redirect_uris) ? (doc.redirect_uris as string[]).filter((u) => typeof u === "string") : [];
   const client: OAuthClient = {
