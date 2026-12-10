@@ -93,6 +93,7 @@ Detalle completo, límites conocidos y cómo reportar vulnerabilidades: [SECURIT
 | `GITHUB_API_URL`, `GITHUB_UPLOADS_URL`, `GITHUB_WEB_URL` | GitHub Enterprise |
 | `MAX_OUTPUT_CHARS` | Tamaño de cada respuesta (60 000 por defecto; cada llamada puede pedir hasta 140 000 con `max_chars`, por debajo del límite de ~150 000 caracteres de Claude) |
 | `GITHUB_EXPIRING_TOKENS` | `true` pide a GitHub tokens que caducan (añade `offline_access`) aunque la OAuth App no los exija |
+| `GITHUB_RENEW_MARGIN_SECONDS` | Renueva el token de GitHub en el refresh del cliente cuando le queda menos de esto (7200). Un valor ≥ 28800 renueva en cada refresh, útil para probar la renovación |
 
 ## Desarrollo
 

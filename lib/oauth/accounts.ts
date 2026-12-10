@@ -21,8 +21,6 @@ export interface Account extends Record<string, unknown> {
 
 /** Accounts per connection. Each one adds a few hundred bytes to every token Claude sends. */
 export const MAX_ACCOUNTS = 8;
-/** Renew a GitHub token when less than this is left (GitHub tokens last 8 h; ours at most 1 h). */
-const RENEW_MARGIN = 2 * 3600;
 /** Our access tokens end this long before the GitHub token they carry. */
 const EXPIRY_SKEW = 300;
 
@@ -93,7 +91,8 @@ export type RenewOutcome =
  */
 export async function renewAccount(a: Account, now = nowSeconds()): Promise<RenewOutcome> {
   if (!isAllowedLogin(a.l)) return { kind: "dropped", login: a.l, reason: "not in ALLOWED_GITHUB_USERS" };
-  if (a.r && (typeof a.e !== "number" || a.e - now < RENEW_MARGIN)) {
+  // Renew when less than the margin is left (default 2 h; GitHub tokens last 8 h, ours at most 1 h).
+  if (a.r && (typeof a.e !== "number" || a.e - now < config.githubRenewMarginSeconds)) {
     if (typeof a.re === "number" && a.re <= now) return { kind: "dropped", login: a.l, reason: "GitHub refresh token expired" };
     try {
       const fresh = await refreshOnce(a.r);

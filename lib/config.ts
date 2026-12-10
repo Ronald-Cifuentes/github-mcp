@@ -127,6 +127,10 @@ export const config = {
   get refreshTokenTtl() {
     return int(process.env.REFRESH_TOKEN_TTL_SECONDS, 90 * 24 * 3600);
   },
+  /** Renew an expiring GitHub token at the client's refresh when less than this is left (GitHub tokens last 8 h). */
+  get githubRenewMarginSeconds() {
+    return int(process.env.GITHUB_RENEW_MARGIN_SECONDS, 2 * 3600);
+  },
   /** URIs de redirección adicionales permitidas para clientes OAuth (además de Claude y loopback). */
   get extraRedirectUris(): string[] {
     return list(process.env.ALLOWED_REDIRECT_URIS);
