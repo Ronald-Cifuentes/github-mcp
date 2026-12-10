@@ -31,7 +31,9 @@ const env = {
 };
 
 const mock = spawn(process.execPath, ["test/mock-github.mjs"], { env: { ...env, MOCK_PORT: String(MOCK) }, stdio: "inherit" });
-const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env, stdio: ["ignore", "ignore", "inherit"] });
+const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env, stdio: ["ignore", "pipe", "inherit"] });
+let appStdout = "";
+app.stdout.on("data", (chunk) => (appStdout += chunk));
 const extra = [];
 const stop = () => {
   mock.kill();
@@ -394,6 +396,22 @@ try {
   const sdkCall = await client.callTool({ name: "get_me", arguments: {} });
   ok(JSON.stringify(sdkCall).includes("Ronald-Cifuentes"), "SDK callTool get_me");
   await client.close();
+
+  console.log("— token revocation (RFC 7009)");
+  for (const [label, token, expected] of [
+    ["unknown token", "not-a-real-token", "revoke token not recognized"],
+    ["valid access token", refreshed.access_token, "revoke login=Ronald-Cifuentes github=revoked"],
+  ]) {
+    const r = await fetch(`${BASE}/oauth/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "e2e-revoke" },
+      body: new URLSearchParams({ token }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    ok(r.status === 200, `revoke ${label} → 200 (${r.status})`);
+    ok(appStdout.includes(`[oauth] ${expected} ua=e2e-revoke`), `revoke ${label} leaves a log line`);
+  }
+  ok(!appStdout.includes(refreshed.access_token), "revoke logs never contain the token");
 
   console.log("— open access (ALLOWED_GITHUB_USERS=*): every user connects with their own account");
   const OPEN_PORT = 3997;

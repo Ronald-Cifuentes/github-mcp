@@ -482,7 +482,13 @@ export async function handleRevoke(req: Request) {
   }
   const token = params.get("token");
   const grant = (await tryUnseal<Grant>("access", token)) ?? (await tryUnseal<Grant>("refresh", token));
-  if (grant) await revokeGithubToken(grant.gt).catch(() => false);
+  const githubRevoked = grant ? await revokeGithubToken(grant.gt).catch(() => false) : false;
+  // Without this line a successful revocation leaves no trace in the runtime logs, so a client-side
+  // "disconnect" failure could not be told apart from a call that never reached the server.
+  log(
+    `revoke ${grant ? `login=${grant.gl} github=${githubRevoked ? "revoked" : "not revoked"}` : "token not recognized"}` +
+      ` ua=${req.headers.get("user-agent") ?? "-"}`,
+  );
   return new Response(null, { status: 200, headers: CORS });
 }
 
