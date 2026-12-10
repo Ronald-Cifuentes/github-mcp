@@ -17,6 +17,11 @@ ul{padding-left:20px;color:var(--muted);margin:8px 0}
 .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:12px;margin:10px 0;cursor:pointer}
 .opt input{margin-top:5px}.opt span{color:var(--muted)}details{margin-top:6px;font-size:13px}summary{cursor:pointer}
 .small{font-size:13px}a{color:inherit}
+.accts{list-style:none;padding:0;margin:12px 0}.accts li{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:8px 0}
+.accts li strong{flex:1;word-break:break-all}.accts button{flex:0 0 auto;font-size:13px;font-weight:500;padding:6px 10px}
+.tag{font-size:12px;border:1px solid var(--border);border-radius:999px;padding:1px 8px;color:var(--muted)}
+button.full{display:block;width:100%;margin-top:12px}.notice{border-left:3px solid var(--accent);padding-left:10px}
+.warn{border-left:3px solid #d29922;padding-left:10px}
 a.btn{display:block;text-align:center;text-decoration:none;font-weight:600;padding:12px 14px;border-radius:8px;background:var(--accent);color:#fff;margin:16px 0}`;
 
 export function htmlPage(title: string, body: string, status = 200): Response {
@@ -40,38 +45,88 @@ export function errorPage(title: string, message: string, status = 400): Respons
 
 export function consentPage(opts: {
   clientName: string;
+  /** Host of a Client ID Metadata Document URL; empty for dynamically registered clients. */
+  clientOrigin: string;
   redirectUri: string;
+  redirectHost: string;
+  loopbackRedirect: boolean;
   requestToken: string;
   allowedUsers: string[];
   fullScopes: string;
   standardScopes: string;
+  preset: "full" | "standard";
+  maxAccounts: number;
 }): Response {
   const access = opts.allowedUsers.length
     ? `Solo pueden conectarse: ${opts.allowedUsers.map((u) => `<code>${escapeHtml(u)}</code>`).join(", ")}.`
-    : "Cada persona se conecta con su propia cuenta y Claude solo tiene los permisos de esa cuenta.";
+    : "Cada persona se conecta con sus propias cuentas y Claude solo tiene los permisos de esas cuentas.";
   const scopeList = (scopes: string) =>
     scopes
       .split(/\s+/)
       .filter(Boolean)
       .map((x) => `<code>${escapeHtml(x)}</code>`)
       .join(" ");
+  const who = opts.clientOrigin
+    ? `<strong>${escapeHtml(opts.clientName)}</strong> (${escapeHtml(opts.clientOrigin)})`
+    : `<strong>${escapeHtml(opts.clientName)}</strong> (nombre declarado por la propia app, sin verificar)`;
+  const checked = (value: string) => (opts.preset === value ? " checked" : "");
   const body = `
 <h1>GitHub Total Control</h1>
-<p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con <strong>tu propia cuenta</strong>. ${access}</p>
+<p>${who} quiere usar este servidor MCP para actuar en GitHub con <strong>tus cuentas</strong>. ${access}</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="${escapeHtml(opts.requestToken)}">
-<label class="opt"><input type="radio" name="preset" value="full" checked>
+<label class="opt"><input type="radio" name="preset" value="full"${checked("full")}>
 <span><strong>Control total</strong> (recomendado): todo lo que tu cuenta puede hacer, incluido borrar repos y administrar organizaciones, webhooks y llaves.
 <details><summary>Permisos de GitHub</summary>${scopeList(opts.fullScopes)}</details></span></label>
-<label class="opt"><input type="radio" name="preset" value="standard">
+<label class="opt"><input type="radio" name="preset" value="standard"${checked("standard")}>
 <span><strong>Estándar</strong>: repos, archivos, PRs, issues, Actions, proyectos, gists y notificaciones; sin borrar repos ni administrar organizaciones.
 <details><summary>Permisos de GitHub</summary>${scopeList(opts.standardScopes)}</details></span></label>
-<p class="small">Al continuar, GitHub te pedirá autorizar y volverás a <code>${escapeHtml(opts.redirectUri)}</code>. No te volveremos a preguntar en este navegador (<a href="/oauth/forget" target="_blank" rel="noopener">olvidar decisión</a>).</p>
+<label class="opt"><input type="checkbox" name="multi" value="1">
+<span><strong>Conectar varias cuentas de GitHub</strong>: después de autorizar la primera podrás añadir otras (hasta ${opts.maxAccounts}). Claude podrá usarlas todas y elegir con cuál actuar.</span></label>
+${opts.loopbackRedirect ? `<p class="warn small">Volverás a una dirección local de este equipo (<code>${escapeHtml(opts.redirectHost)}</code>). Continúa solo si iniciaste la conexión desde Claude Code en este equipo.</p>` : ""}
+<p class="small">Al continuar, GitHub te pedirá autorizar y volverás a <strong>${escapeHtml(opts.redirectHost)}</strong> (<code>${escapeHtml(opts.redirectUri)}</code>). Recordaremos tu elección en este navegador (<a href="/oauth/forget" target="_blank" rel="noopener">olvidar decisión</a>).</p>
 <div class="row"><button type="submit" name="decision" value="deny">Cancelar</button>
 <button class="primary" type="submit" name="decision" value="approve">Continuar con GitHub</button></div>
 </form>
 <p class="small">Proyecto independiente y de código abierto; no está afiliado ni respaldado por GitHub ni por Anthropic.</p>`;
   return htmlPage("Autorizar acceso a GitHub", body);
+}
+
+/** Lists the GitHub accounts linked so far in a multi-account flow. */
+export function accountsPage(opts: {
+  logins: string[];
+  requestToken: string;
+  canAdd: boolean;
+  maxAccounts: number;
+  notice?: string;
+  redirectHost: string;
+}): Response {
+  const several = opts.logins.length > 1;
+  const items = opts.logins
+    .map((login, i) => {
+      const name = `<strong>@${escapeHtml(login)}</strong>`;
+      const primary = i === 0 ? `<span class="tag">principal</span>` : `<button type="submit" name="action" value="primary:${i}">Hacer principal</button>`;
+      const remove = several ? `<button type="submit" name="action" value="remove:${i}">Quitar</button>` : "";
+      return `<li>${name}${primary}${remove}</li>`;
+    })
+    .join("");
+  const add = opts.canAdd
+    ? `<button class="full" type="submit" name="action" value="add">Añadir otra cuenta de GitHub</button>
+<p class="small">GitHub te mostrará el selector de cuentas: elige otra cuenta o entra con otra («Use a different account»).</p>`
+    : `<p class="small">Llegaste al máximo de ${opts.maxAccounts} cuentas por conexión.</p>`;
+  const body = `
+<h1>Cuentas de GitHub de esta conexión</h1>
+${opts.notice ? `<p class="notice">${escapeHtml(opts.notice)}</p>` : ""}
+<form method="post" action="/oauth/accounts">
+<input type="hidden" name="request" value="${escapeHtml(opts.requestToken)}">
+<ul class="accts">${items}</ul>
+<p class="small">Claude actuará con la cuenta principal salvo que indique otra en cada acción.</p>
+${add}
+<div class="row"><button type="submit" name="action" value="cancel">Cancelar</button>
+<button class="primary" type="submit" name="action" value="finish">Terminar y volver a ${escapeHtml(opts.redirectHost)}</button></div>
+</form>
+<p class="small">Este paso caduca en 15 minutos.</p>`;
+  return htmlPage("Cuentas de GitHub", body);
 }
 
 /** Shown when a person opens the MCP URL in a browser (an API endpoint, not a page). */
@@ -81,7 +136,7 @@ export function mcpHelpPage(opts: { mcpUrl: string; installLink: string; wwwAuth
 <p>Es la URL del conector de GitHub. No se abre en el navegador: se agrega a Claude una sola vez.</p>
 <p><a class="btn" href="${escapeHtml(opts.installLink)}">Agregar a Claude</a></p>
 <p class="small">El botón abre claude.ai con el formulario ya lleno. Pulsa <strong>Add</strong>, luego <strong>Connect</strong> y autoriza con tu GitHub.
-En el celular, ábrelo en el navegador: la app de Claude usa los conectores, pero no deja agregarlos.</p>
+Agregarlo desde la app móvil de Claude está en beta; si falla, hazlo desde claude.ai en el navegador o desde Claude Desktop.</p>
 <p class="small">A mano: claude.ai → Customize → Connectors → Add custom connector → <code>${escapeHtml(opts.mcpUrl)}</code></p>`;
   const res = htmlPage("GitHub Total Control · agregar a Claude", body, 401);
   res.headers.set("WWW-Authenticate", opts.wwwAuthenticate);

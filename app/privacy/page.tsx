@@ -14,11 +14,13 @@ export default function Privacy() {
       <h2 style={h2}>Qué datos se procesan</h2>
       <ul>
         <li>
-          <b>Tu token de GitHub</b>: GitHub lo emite cuando autorizas la app. El servidor no lo guarda: viaja cifrado (AES-256-GCM)
-          dentro de los tokens que guarda tu cliente MCP (por ejemplo, Claude) y solo se descifra en memoria para llamar a la API de GitHub.
+          <b>Tus tokens de GitHub</b>: GitHub los emite cuando autorizas la app (uno por cuenta que vincules y, si GitHub emite
+          tokens que caducan, también su token de renovación). El servidor no los guarda: viajan cifrados (AES-256-GCM) dentro de los
+          tokens que guarda tu cliente MCP (por ejemplo, Claude) y solo se descifran en memoria para llamar a la API de GitHub o renovarlos.
         </li>
         <li>
-          <b>Tu usuario y tu ID de GitHub</b> y los permisos concedidos: van dentro de esos mismos tokens cifrados.
+          <b>Tu usuario y tu ID de GitHub</b> (de cada cuenta vinculada) y los permisos concedidos: van dentro de esos mismos tokens
+          cifrados.
         </li>
         <li>
           <b>Lo que pides a GitHub</b>: las peticiones y respuestas pasan por el servidor de forma transitoria; no se almacenan.
@@ -30,7 +32,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Cookies</b> del dominio del servidor, todas HttpOnly: la decisión de permisos recordada (cifrada, 1 año), la protección
-          CSRF del formulario (24 h) y la que liga el inicio y el final del login al mismo navegador (15 min). No hay analítica ni
+          CSRF del formulario (24 h), la que liga el inicio y el final del login al mismo navegador (15 min) y, solo mientras vinculas
+          varias cuentas, una cookie cifrada por cuenta ya autorizada (15 min; se borran al terminar o cancelar). No hay analítica ni
           seguimiento.
         </li>
       </ul>
@@ -68,11 +71,13 @@ export default function Privacy() {
       <hr style={{ margin: "36px 0", borderColor: "#3d444d" }} />
       <h1 style={{ fontSize: 22 }}>Privacy policy (English)</h1>
       <p>
-        The server stores nothing between requests. Your GitHub OAuth token is kept only encrypted (AES-256-GCM) inside the tokens
-        held by your MCP client and is decrypted in memory to call the GitHub API. Requests and responses pass through transiently.
+        The server stores nothing between requests. Your GitHub OAuth tokens (one per linked account, plus GitHub's refresh token when
+        GitHub issues expiring tokens) are kept only encrypted (AES-256-GCM) inside the tokens held by your MCP client and are decrypted
+        in memory to call the GitHub API or renew them. Requests and responses pass through transiently.
         Vercel runtime logs record connection events (GitHub login and granted scopes) and per-request method, status and user agent,
         never tokens or content. Cookies are HttpOnly and limited to remembered consent (1 year), CSRF protection (24 h) and binding the
-        login to the same browser (15 min); no analytics or tracking. Third parties: GitHub, Vercel and your MCP client. Revoke access
+        login to the same browser (15 min) and, only while you link several accounts, one encrypted cookie per authorized account
+        (15 min, deleted when you finish or cancel); no analytics or tracking. Third parties: GitHub, Vercel and your MCP client. Revoke access
         at github.com/settings/applications. Contact: the repository issues; security reports through private vulnerability reporting.
       </p>
     </main>

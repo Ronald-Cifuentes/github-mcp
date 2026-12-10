@@ -7,6 +7,17 @@ const keypair = sodium.crypto_box_keypair();
 
 const TOKEN = "gho_mocktoken";
 const OTHER_TOKEN = "gho_othertoken";
+const SECOND_TOKEN = "gho_secondtoken";
+// An expiring-token chain like GitHub's: each refresh token works once and invalidates the previous access token.
+const chain = { n: 1, access: "gho_exp_1", refresh: "ghr_exp_1", refreshCalls: 0, expiresIn: 1800 };
+const expiringResponse = () => ({
+  access_token: chain.access,
+  refresh_token: chain.refresh,
+  expires_in: chain.expiresIn,
+  refresh_token_expires_in: 15897600,
+  scope: "repo,workflow",
+  token_type: "bearer",
+});
 const PORT = Number(process.env.MOCK_PORT || 4010);
 const BLOB_PORT = PORT + 1;
 
@@ -53,7 +64,8 @@ const server = http.createServer(async (req, res) => {
   // ---- OAuth (web) ----
   if (p === "/login/oauth/authorize") {
     const redirect = new URL(url.searchParams.get("redirect_uri"));
-    redirect.searchParams.set("code", url.searchParams.get("login_as") === "other" ? "OTHERCODE" : "MOCKCODE");
+    const codes = { other: "OTHERCODE", second: "SECONDCODE", expiring: "EXPCODE" };
+    redirect.searchParams.set("code", codes[url.searchParams.get("login_as")] ?? "MOCKCODE");
     redirect.searchParams.set("state", url.searchParams.get("state"));
     res.writeHead(302, { location: redirect.toString() });
     return res.end();
@@ -63,16 +75,43 @@ const server = http.createServer(async (req, res) => {
     if (b.client_id !== "mock-client" || b.client_secret !== "mock-secret-value-0123456789abcdef") return json(res, 200, { error: "incorrect_client_credentials" });
     if (b.code === "MOCKCODE") return json(res, 200, { access_token: TOKEN, scope: "repo,workflow,admin:org", token_type: "bearer" });
     if (b.code === "OTHERCODE") return json(res, 200, { access_token: OTHER_TOKEN, scope: "repo", token_type: "bearer" });
+    if (b.code === "SECONDCODE") return json(res, 200, { access_token: SECOND_TOKEN, scope: "repo,workflow,admin:org", token_type: "bearer" });
+    if (b.code === "EXPCODE") return json(res, 200, expiringResponse());
+    if (b.grant_type === "refresh_token") {
+      chain.refreshCalls++;
+      if (b.refresh_token !== chain.refresh) return json(res, 200, { error: "bad_refresh_token", error_description: "The refresh token passed is incorrect or expired." });
+      chain.n++;
+      chain.access = `gho_exp_${chain.n}`;
+      chain.refresh = `ghr_exp_${chain.n}`;
+      await new Promise((r) => setTimeout(r, 150)); // lets concurrent refreshes overlap
+      return json(res, 200, expiringResponse());
+    }
     return json(res, 200, { error: "bad_verification_code" });
+  }
+  // Test hooks.
+  if (p === "/__chain") return json(res, 200, { ...chain });
+  if (p === "/__chain/revoke" && m === "POST") {
+    chain.refresh = `ghr_revoked_${chain.n}`;
+    return json(res, 200, {});
   }
 
   // ---- API ----
   if (p.startsWith("/applications/") && m === "DELETE") return json(res, 204);
   const token = auth.replace(/^Bearer /, "");
-  if (token !== TOKEN && token !== OTHER_TOKEN) return json(res, 401, { message: "Bad credentials" });
-  const login = token === TOKEN ? "Ronald-Cifuentes" : "intruder";
+  const identities = {
+    [TOKEN]: { login: "Ronald-Cifuentes", id: 123 },
+    [OTHER_TOKEN]: { login: "intruder", id: 666 },
+    [SECOND_TOKEN]: { login: "Ronald-Second", id: 456 },
+    [chain.access]: { login: "Ronald-Exp", id: 789 },
+  };
+  const who = identities[token];
+  if (!who) return json(res, 401, { message: "Bad credentials" });
+  const login = who.login;
 
-  if (p === "/user" && m === "GET") return json(res, 200, { login, id: 123, name: "Ronald", plan: { name: "pro" } }, { "x-oauth-scopes": "repo, workflow, admin:org" });
+  if (p === "/user" && m === "GET") {
+    const extraHeaders = token === chain.access ? { "github-authentication-token-expiration": new Date(Date.now() + chain.expiresIn * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") } : {};
+    return json(res, 200, { login, id: who.id, name: "Ronald", plan: { name: "pro" } }, { "x-oauth-scopes": "repo, workflow, admin:org", ...extraHeaders });
+  }
   if (p === "/user/repos" && m === "POST") {
     const b = JSON.parse(body.toString());
     return json(res, 201, repoObj(login, b.name, { private: b.private, description: b.description }));

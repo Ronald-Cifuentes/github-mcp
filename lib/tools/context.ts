@@ -12,14 +12,58 @@ export async function currentLogin(gh: GitHub, ctx: ToolCtx): Promise<string> {
   return me.login;
 }
 
+const isoTime = (epoch?: number) => (typeof epoch === "number" ? new Date(epoch * 1000).toISOString() : undefined);
+
 export const contextTools = [
+  tool({
+    name: "list_accounts",
+    title: "Cuentas de GitHub conectadas",
+    kind: "read",
+    allAccounts: true,
+    description:
+      "List every GitHub account linked to this connection (login, name, OAuth scopes, token expiry), primary first. " +
+      "Any other tool acts as one of them through its optional `account` parameter; without it, the primary account.",
+    input: z.object({}),
+    run: async (_a, _gh, ctx) => {
+      const accounts = await Promise.all(
+        ctx.accounts.map(async (acct) => {
+          const base = { login: acct.login, primary: acct.primary, token_expires_at: isoTime(acct.expiresAt) };
+          try {
+            const res = await acct.client.request<O>("GET", "/user");
+            return {
+              ...base,
+              login: res.data.login ?? acct.login,
+              name: res.data.name ?? undefined,
+              id: res.data.id,
+              html_url: res.data.html_url,
+              token_scopes: res.headers.get("x-oauth-scopes") ?? undefined,
+              token_expires_at: base.token_expires_at ?? res.headers.get("github-authentication-token-expiration") ?? undefined,
+            };
+          } catch (e) {
+            return { ...base, error: e instanceof Error ? e.message : String(e) };
+          }
+        }),
+      );
+      return {
+        count: accounts.length,
+        accounts,
+        usage: "Pass account=<login> to any tool to act as that account; without it, tools use the primary account.",
+        add_or_remove_accounts:
+          "Reconnect the connector in Claude (Customize → Connectors → this connector → Disconnect, then Connect) and tick " +
+          "«Conectar varias cuentas de GitHub» on the permissions page; GitHub then shows its account picker for each account.",
+      };
+    },
+  }),
+
   tool({
     name: "get_me",
     title: "Mi usuario de GitHub",
     kind: "read",
-    description: "Get the authenticated GitHub user (login, profile, plan) and the OAuth scopes granted to this connector. Call this first when you need to know who 'me' is.",
+    description:
+      "Get the GitHub user this call acts as (login, profile, plan), the OAuth scopes granted and when the token expires. " +
+      "linked_accounts lists every account linked to this connection.",
     input: z.object({}),
-    run: async (_a, gh) => {
+    run: async (_a, gh, ctx) => {
       const res = await gh.request<O>("GET", "/user");
       const u = res.data;
       return {
@@ -39,6 +83,8 @@ export const contextTools = [
         created_at: u.created_at,
         html_url: u.html_url,
         token_scopes: res.headers.get("x-oauth-scopes") ?? undefined,
+        token_expires_at: res.headers.get("github-authentication-token-expiration") ?? undefined,
+        linked_accounts: ctx.accounts.map((a) => a.login),
       };
     },
   }),

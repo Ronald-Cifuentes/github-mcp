@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { EncryptJWT } from "jose";
 
 const PORT = 3999;
 const MOCK = 4010;
@@ -21,7 +22,7 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
   GITHUB_CLIENT_ID: "mock-client",
   GITHUB_CLIENT_SECRET: "mock-secret-value-0123456789abcdef",
-  ALLOWED_GITHUB_USERS: "ronald-cifuentes",
+  ALLOWED_GITHUB_USERS: "ronald-cifuentes,ronald-second,ronald-exp",
   PUBLIC_BASE_URL: BASE,
   GITHUB_API_URL: `http://127.0.0.1:${MOCK}`,
   GITHUB_UPLOADS_URL: `http://127.0.0.1:${MOCK}`,
@@ -55,7 +56,7 @@ async function waitUp() {
 
 const b64url = (buf) => buf.toString("base64url");
 
-async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset } = {}) {
+async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset, multi } = {}) {
   let client = { client_id: clientId };
   if (!clientId) {
     const reg = await fetch(`${BASE}/oauth/register`, {
@@ -86,7 +87,7 @@ async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset } 
     method: "POST",
     redirect: "manual",
     headers: { "content-type": "application/x-www-form-urlencoded", cookie: csrfCookie, "sec-fetch-site": "same-origin" },
-    body: new URLSearchParams({ request: requestToken ?? "", decision: "approve", ...(preset ? { preset } : {}) }),
+    body: new URLSearchParams({ request: requestToken ?? "", decision: "approve", ...(preset ? { preset } : {}), ...(multi ? { multi: "1" } : {}) }),
   });
   const ghAuthorize = new URL(approve.headers.get("location"));
   const setCookies = approve.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -97,6 +98,81 @@ async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset } 
   const callbackUrl = ghRedirect.headers.get("location");
   const callback = await fetch(callbackUrl, { redirect: "manual", headers: { cookie: flowCookie } });
   return { client, verifier, consent, html, approve, ghAuthorize, callback, callbackUrl, cookie, flowCookie, authUrl, csrfCookie, requestToken };
+}
+
+// Seals a token exactly like the server (HKDF-derived key, JWE dir + A256GCM) to test tokens from earlier versions.
+async function sealLikeServer(purpose, payload, ttl) {
+  const enc = new TextEncoder();
+  const ikm = await crypto.subtle.importKey("raw", enc.encode(env.GITHUB_CLIENT_SECRET), "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: enc.encode("github-mcp/v1"), info: enc.encode("jwe") }, ikm, 256);
+  return new EncryptJWT({ ...payload, pur: purpose })
+    .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Date.now() / 1000) + ttl)
+    .encrypt(new Uint8Array(bits));
+}
+
+/** Minimal cookie jar: keeps name=value pairs and applies deletions (Max-Age=0). */
+function cookieJar() {
+  const jar = new Map();
+  return {
+    update(res) {
+      for (const c of res.headers.getSetCookie()) {
+        const [pair] = c.split(";");
+        const i = pair.indexOf("=");
+        const name = pair.slice(0, i);
+        if (/Max-Age=0/i.test(c)) jar.delete(name);
+        else jar.set(name, pair.slice(i + 1));
+      }
+    },
+    header: () => [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+    names: () => [...jar.keys()],
+  };
+}
+
+async function exchangeCode(code, clientId, verifier, redirectUri = CLAUDE_CB) {
+  const r = await fetch(`${BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier }),
+  });
+  return { status: r.status, body: await r.json() };
+}
+
+async function refreshWith(refreshToken, clientId) {
+  const r = await fetch(`${BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }),
+  });
+  return { status: r.status, body: await r.json() };
+}
+
+async function callTool(token, name, args = {}) {
+  const r = await rpc(token, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } });
+  const text = r.body?.result?.content?.[0]?.text ?? JSON.stringify(r.body);
+  return { status: r.status, isError: Boolean(r.body?.result?.isError || r.body?.error), text };
+}
+
+async function postAccounts(jar, page, action) {
+  const request = page.match(/name="request" value="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&") ?? "";
+  const res = await fetch(`${BASE}/oauth/accounts`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: jar.header(), "sec-fetch-site": "same-origin" },
+    body: new URLSearchParams({ request, action }),
+  });
+  jar.update(res);
+  return res;
+}
+
+async function githubRoundTrip(jar, ghAuthorize, loginAs) {
+  const gh = new URL(ghAuthorize);
+  if (loginAs) gh.searchParams.set("login_as", loginAs);
+  const ghRedirect = await fetch(gh, { redirect: "manual" });
+  const cb = await fetch(ghRedirect.headers.get("location"), { redirect: "manual", headers: { cookie: jar.header() } });
+  jar.update(cb);
+  return cb;
 }
 
 async function rpc(token, body) {
@@ -277,6 +353,7 @@ try {
   const cimd = await oauthFlow({ clientId: cimdId, redirectUri: loop });
   const cimdBack = new URL(cimd.callback.headers.get("location") ?? "http://x/");
   ok(cimd.consent.status === 200 && cimdBack.origin === "http://localhost:51234" && cimdBack.searchParams.get("code"), "CIMD client + loopback redirect");
+  ok(cimd.html.includes("(claude.ai)") && cimd.html.includes("dirección local"), "consent names the CIMD host and warns about a loopback redirect");
   const cimdTok = await fetch(`${BASE}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -413,11 +490,132 @@ try {
   }
   ok(!appStdout.includes(refreshed.access_token), "revoke logs never contain the token");
 
+  console.log("— several GitHub accounts in one connection");
+  const consentHtml = (await oauthFlow()).html;
+  ok(consentHtml.includes('name="multi"') && consentHtml.includes("Conectar varias cuentas"), "consent page offers linking several accounts");
+  ok(consentHtml.includes("sin verificar"), "a dynamically registered client name is marked as unverified");
+  const multi = await oauthFlow({ multi: true });
+  ok(multi.ghAuthorize.searchParams.get("prompt") === "select_account", "linking several accounts asks GitHub for its account picker");
+  const jar = cookieJar();
+  jar.update(multi.callback);
+  let page = await multi.callback.text();
+  ok(multi.callback.status === 200 && page.includes("@Ronald-Cifuentes") && page.includes('action="/oauth/accounts"'), "after the first account the accounts page appears");
+  ok(jar.names().some((n) => n.startsWith("ghmcp-acct-")) && multi.callback.headers.getSetCookie().filter((c) => c.startsWith("ghmcp-acct-0=")).every((c) => /HttpOnly/i.test(c) && /SameSite=Lax/i.test(c)), "linked accounts wait in sealed HttpOnly cookies");
+  const forged = await fetch(`${BASE}/oauth/accounts`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin" },
+    body: new URLSearchParams({ request: page.match(/name="request" value="([^"]+)"/)[1].replace(/&amp;/g, "&"), action: "finish" }),
+  });
+  ok(forged.status === 403, `accounts form without its CSRF cookie is rejected (${forged.status})`);
+  let res = await postAccounts(jar, page, "add");
+  const addGh = new URL(res.headers.get("location") ?? "http://x/");
+  ok(res.status === 303 && addGh.pathname === "/login/oauth/authorize" && addGh.searchParams.get("prompt") === "select_account", "«add another account» goes back to GitHub's account picker");
+  let cb = await githubRoundTrip(jar, addGh, "second");
+  page = await cb.text();
+  ok(cb.status === 200 && page.includes("@Ronald-Cifuentes") && page.includes("@Ronald-Second"), "the second account joins the list");
+  res = await postAccounts(jar, page, "add");
+  cb = await githubRoundTrip(jar, res.headers.get("location"), "second");
+  page = await cb.text();
+  ok((page.match(/<li>/g) ?? []).length === 2 && page.includes("ya estaba en la lista"), "adding the same account again does not duplicate it");
+  res = await postAccounts(jar, page, "primary:1");
+  page = await res.text();
+  ok(page.indexOf("@Ronald-Second") < page.indexOf("@Ronald-Cifuentes") && page.includes("es ahora la cuenta principal"), "an account can be made primary");
+  res = await postAccounts(jar, page, "primary:1");
+  page = await res.text();
+  res = await postAccounts(jar, page, "finish");
+  const multiBack = new URL(res.headers.get("location") ?? "http://x/");
+  ok(res.status === 303 && multiBack.origin + multiBack.pathname === CLAUDE_CB && multiBack.searchParams.get("code") && multiBack.searchParams.get("state") === "st-123", "finishing returns the code to Claude");
+  ok(!jar.names().some((n) => n.startsWith("ghmcp-acct-")), "finishing clears the linked-account cookies");
+  const multiTok = await exchangeCode(multiBack.searchParams.get("code"), multi.client.client_id, multi.verifier);
+  ok(multiTok.status === 200 && multiTok.body.access_token, "token exchange with several accounts");
+  const listed = await rpc(multiTok.body.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  const toolsByName = Object.fromEntries((listed.body?.result?.tools ?? []).map((t) => [t.name, t]));
+  ok(toolsByName.get_me?.inputSchema?.properties?.account && toolsByName.create_repository?.inputSchema?.properties?.account, "every tool takes an optional account");
+  ok(toolsByName.list_accounts && !toolsByName.list_accounts.inputSchema?.properties?.account && toolsByName.list_accounts.annotations?.readOnlyHint === true, "list_accounts covers all accounts and is read-only");
+  r = await callTool(multiTok.body.access_token, "get_me");
+  ok(!r.isError && r.text.includes('"login": "Ronald-Cifuentes"') && r.text.includes("Ronald-Second"), "get_me acts as the primary account and lists the linked ones");
+  r = await callTool(multiTok.body.access_token, "get_me", { account: "@ronald-second" });
+  ok(!r.isError && r.text.includes('"login": "Ronald-Second"'), "account= selects another linked account (case-insensitive, @ optional)");
+  r = await callTool(multiTok.body.access_token, "create_repository", { name: "second-repo", account: "Ronald-Second" });
+  ok(!r.isError && r.text.includes("Ronald-Second/second-repo"), "write tools act as the selected account");
+  r = await callTool(multiTok.body.access_token, "get_me", { account: "nobody" });
+  ok(r.isError && r.text.includes("not linked") && r.text.includes("Ronald-Second"), "an unknown account is refused and the linked ones are named");
+  r = await callTool(multiTok.body.access_token, "get_me", { account: "../evil" });
+  ok(r.isError, "account must look like a GitHub login");
+  r = await callTool(multiTok.body.access_token, "list_accounts");
+  ok(!r.isError && r.text.includes('"count": 2') && r.text.includes('"primary": true'), "list_accounts lists both accounts");
+  const multiRef = await refreshWith(multiTok.body.refresh_token, multi.client.client_id);
+  r = await callTool(multiRef.body.access_token ?? "", "get_me", { account: "Ronald-Second" });
+  ok(multiRef.status === 200 && !r.isError && r.text.includes('"login": "Ronald-Second"'), "refresh keeps every linked account");
+  const again2 = await fetch(multi.authUrl, { redirect: "manual", headers: { cookie: multi.cookie } });
+  ok(again2.status === 302 && new URL(again2.headers.get("location")).searchParams.get("prompt") === "select_account", "a remembered «several accounts» choice goes straight to GitHub's account picker");
+  const cancelFlow = await oauthFlow({ multi: true });
+  const cancelJar = cookieJar();
+  cancelJar.update(cancelFlow.callback);
+  res = await postAccounts(cancelJar, await cancelFlow.callback.text(), "cancel");
+  ok(res.status === 303 && new URL(res.headers.get("location")).searchParams.get("error") === "access_denied", "cancel returns access_denied to Claude");
+  const tooBig = await callTool(multiTok.body.access_token, "github_api_read", { path: "/user", max_chars: 400000 });
+  ok(tooBig.isError, "max_chars is capped below Claude's ~150,000-character limit");
+  const revMulti = await fetch(`${BASE}/oauth/revoke`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: multiRef.body.refresh_token }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  ok(revMulti.status === 200 && /\[oauth\] revoke login=Ronald-Cifuentes github=revoked login=Ronald-Second github=revoked/.test(appStdout), "revoking the connection revokes every linked account at GitHub");
+
+  console.log("— consent saved before multi-account support");
+  const oldConsentKey = (b64url(createHash("sha256").update(`${flow.client.client_id}|${CLAUDE_CB}`).digest())).slice(0, 22);
+  const oldConsent = await sealLikeServer("consent", { e: [{ k: oldConsentKey, p: "standard" }] }, 3600);
+  const oldRes = await fetch(flow.authUrl, { redirect: "manual", headers: { cookie: `ghmcp-consent=${encodeURIComponent(oldConsent)}` } });
+  const oldHtml = await oldRes.text();
+  ok(oldRes.status === 200 && oldHtml.includes('name="multi"') && /value="standard" checked/.test(oldHtml), "an old saved decision shows the page once, with its preset preselected");
+
+  console.log("— tokens issued before multi-account support");
+  const v1Access = await sealLikeServer("access", { gt: "gho_mocktoken", gs: "repo", gl: "Ronald-Cifuentes", gi: 123, cid: flow.client.client_id, sc: "github" }, 3600);
+  r = await callTool(v1Access, "get_me");
+  ok(!r.isError && r.text.includes('"login": "Ronald-Cifuentes"') && r.text.includes('"linked_accounts"'), "an old access token still works");
+  const v1Refresh = await sealLikeServer("refresh", { gt: "gho_mocktoken", gs: "repo", gl: "Ronald-Cifuentes", gi: 123, cid: flow.client.client_id, sc: "github" }, 3600);
+  const v1Ref = await refreshWith(v1Refresh, flow.client.client_id);
+  r = await callTool(v1Ref.body.access_token ?? "", "get_me");
+  ok(v1Ref.status === 200 && !r.isError && r.text.includes("Ronald-Cifuentes"), "an old refresh token is upgraded to the new format");
+  const expiredInside = await sealLikeServer("access", { a: [{ t: "gho_mocktoken", l: "Ronald-Cifuentes", i: 123, e: Math.floor(Date.now() / 1000) - 10 }], gt: "gho_mocktoken", gs: "repo", gl: "Ronald-Cifuentes", gi: 123, cid: flow.client.client_id, sc: "github" }, 3600);
+  const expiredRpc = await rpc(expiredInside, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+  ok(expiredRpc.status === 401, `an access token carrying an expired GitHub token answers 401 so Claude refreshes (${expiredRpc.status})`);
+
+  console.log("— GitHub tokens that expire (8 h) are renewed with their refresh token");
+  const exp = await oauthFlow({ loginAs: "expiring" });
+  const expBack = new URL(exp.callback.headers.get("location") ?? "http://x/");
+  const expTok = await exchangeCode(expBack.searchParams.get("code"), exp.client.client_id, exp.verifier);
+  ok(expTok.status === 200 && expTok.body.expires_in <= 1500 && expTok.body.expires_in > 1400, `the access token ends before the GitHub token inside it (${expTok.body.expires_in}s)`);
+  ok(/callback ok login=Ronald-Exp .*expiring=yes\(refreshable\)/.test(appStdout), "the callback records that GitHub issued a refreshable token");
+  r = await callTool(expTok.body.access_token, "get_me");
+  ok(!r.isError && r.text.includes("Ronald-Exp") && r.text.includes("token_expires_at"), "get_me shows when the GitHub token expires");
+  const chain0 = await (await fetch(`http://127.0.0.1:${MOCK}/__chain`)).json();
+  const exp1 = await refreshWith(expTok.body.refresh_token, exp.client.client_id);
+  const chain1 = await (await fetch(`http://127.0.0.1:${MOCK}/__chain`)).json();
+  ok(exp1.status === 200 && chain1.refreshCalls === chain0.refreshCalls + 1 && chain1.n === chain0.n + 1, "refresh renews the GitHub token with GitHub's refresh token");
+  r = await callTool(exp1.body.access_token, "get_me");
+  ok(!r.isError && r.text.includes("Ronald-Exp"), "the renewed GitHub token works");
+  r = await callTool(expTok.body.access_token, "get_me");
+  ok(r.isError && r.text.includes("Retry once"), "the replaced GitHub token is rejected with an actionable hint");
+  const [c1, c2] = await Promise.all([refreshWith(exp1.body.refresh_token, exp.client.client_id), refreshWith(exp1.body.refresh_token, exp.client.client_id)]);
+  const chain2 = await (await fetch(`http://127.0.0.1:${MOCK}/__chain`)).json();
+  const [m1, m2] = await Promise.all([callTool(c1.body.access_token ?? "", "get_me"), callTool(c2.body.access_token ?? "", "get_me")]);
+  ok(c1.status === 200 && c2.status === 200 && chain2.refreshCalls === chain1.refreshCalls + 1 && !m1.isError && !m2.isError, "two simultaneous refreshes use GitHub's single-use refresh token once and both work");
+  const retry = await refreshWith(exp1.body.refresh_token, exp.client.client_id);
+  r = await callTool(retry.body.access_token ?? "", "get_me");
+  ok(retry.status === 200 && !r.isError, "a retried refresh (lost response) gets the same renewed token");
+  await fetch(`http://127.0.0.1:${MOCK}/__chain/revoke`, { method: "POST" });
+  const dead = await refreshWith(c1.body.refresh_token, exp.client.client_id);
+  ok(dead.status === 400 && dead.body.error === "invalid_grant", "a GitHub refresh token GitHub rejects ends the connection with invalid_grant");
+
   console.log("— open access (ALLOWED_GITHUB_USERS=*): every user connects with their own account");
   const OPEN_PORT = 3997;
   extra.push(
     spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(OPEN_PORT)], {
-      env: { ...env, PORT: String(OPEN_PORT), PUBLIC_BASE_URL: `http://localhost:${OPEN_PORT}`, ALLOWED_GITHUB_USERS: "*" },
+      env: { ...env, PORT: String(OPEN_PORT), PUBLIC_BASE_URL: `http://localhost:${OPEN_PORT}`, ALLOWED_GITHUB_USERS: "*", GITHUB_EXPIRING_TOKENS: "true" },
       stdio: ["ignore", "ignore", "inherit"],
     }),
   );
@@ -426,6 +624,7 @@ try {
   const other = await oauthFlow({ loginAs: "other" });
   const otherBack = new URL(other.callback.headers.get("location") ?? "http://x/");
   ok(other.callback.status === 302 && otherBack.searchParams.get("code"), "another GitHub account can connect");
+  ok(other.ghAuthorize.searchParams.get("scope").split(" ").includes("offline_access"), "GITHUB_EXPIRING_TOKENS=true asks GitHub for expiring tokens");
   const otherTokRes = await fetch(`${BASE}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

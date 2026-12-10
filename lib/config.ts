@@ -91,7 +91,14 @@ export const config = {
     return process.env.GITHUB_OAUTH_SCOPES_STANDARD?.trim() || STANDARD_GITHUB_SCOPES;
   },
   scopesFor(preset: ScopePreset | undefined) {
-    return preset === "standard" ? this.githubScopesStandard : this.githubScopes;
+    const scopes = preset === "standard" ? this.githubScopesStandard : this.githubScopes;
+    // offline_access makes GitHub issue an expiring token plus a refresh token even when the OAuth App does not
+    // require expiring tokens (apps created since August 2026 issue them by default anyway).
+    return this.githubExpiringTokens && !scopes.split(/\s+/).includes("offline_access") ? `${scopes} offline_access` : scopes;
+  },
+  /** Ask GitHub for expiring tokens (8 h, renewed automatically with a refresh token). */
+  get githubExpiringTokens() {
+    return /^(1|true|yes)$/i.test(process.env.GITHUB_EXPIRING_TOKENS?.trim() ?? "");
   },
   get tokenSecret() {
     return process.env.TOKEN_SECRET?.trim() || "";
@@ -150,7 +157,7 @@ export const config = {
 
 export const MCP_PATH = "/mcp";
 export const SERVER_NAME = "github-total-control";
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "1.1.0";
 
 /** Origen público: PUBLIC_BASE_URL, dominio de producción de Vercel o el de la petición. */
 /** Official claude.ai link that opens «Add custom connector» with the name and URL prefilled. */

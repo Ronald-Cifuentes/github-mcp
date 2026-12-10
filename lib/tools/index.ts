@@ -40,6 +40,8 @@ export const SERVER_INSTRUCTIONS = `GitHub Total Control: MCP server that acts a
   POST/PUT/PATCH/DELETE. GitHub GraphQL API (https://docs.github.com/graphql): github_graphql_query and github_graphql_mutation.
 - push_files commits several files in one commit, creating the branch if needed, and works on empty repositories.
 - Read-only tools are annotated readOnlyHint; tools that change data are annotated destructiveHint.
+- One connection can link several GitHub accounts. list_accounts lists them, primary first; every other tool takes an optional
+  \`account\` (GitHub login) to act as that account, and without it acts as the primary account.
 - get_me returns the login and the OAuth scopes granted to this connection. A 403 naming missing scopes means the connection was
   authorized with the «Estándar» preset; the preset can be reset at /oauth/forget on this server before reconnecting.`;
 

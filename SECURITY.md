@@ -12,6 +12,13 @@ Please do not open a public issue: use **Security → Report a vulnerability** (
 - **Sin base de datos.** El token de GitHub de cada persona viaja cifrado (JWE `dir` + `A256GCM`, algoritmos fijados) dentro de
   los tokens que guarda su cliente MCP. Cada token lleva un propósito (`access`, `refresh`, `code`…) y no sirve para otro.
 - **Tokens del servidor:** acceso 1 h, refresh 90 días; en cada refresh se revalida el token contra GitHub.
+- **Tokens de GitHub que caducan (8 h):** el refresh token de GitHub (un solo uso, 6 meses) viaja cifrado junto al de acceso. El
+  servidor lo usa en el refresh de Claude cuando faltan menos de 2 h, y un token de acceso del servidor nunca dura más que el de
+  GitHub que lleva dentro (si este caducó, `/mcp` responde 401 para que el cliente renueve).
+- **Varias cuentas por conexión (hasta 8):** durante el paso de vincular cuentas, cada cuenta ya autorizada espera en su propia
+  cookie `__Host-`, `HttpOnly`, cifrada, ligada al identificador de ese flujo y con caducidad de 15 minutos. El formulario de la lista
+  exige la misma protección CSRF que el consentimiento, la persona ve qué cuentas se incluyen antes de terminar, y quitar una cuenta
+  o cancelar revoca su token en GitHub. Revocar la conexión (RFC 7009) revoca el token de todas sus cuentas.
 - **PKCE S256 obligatorio**, `iss` en la respuesta de autorización, validación de `resource`, redirecciones solo hacia Claude
   (`https://claude.ai/api/mcp/auth_callback`) y loopback.
 - **Consentimiento por cliente** (requisito de MCP para proxies OAuth): muestra cliente, scopes y URL de retorno; protegido contra
@@ -25,6 +32,10 @@ Please do not open a public issue: use **Security → Report a vulnerability** (
 
 ## Límites conocidos (riesgos residuales)
 
+- **Renovaciones simultáneas de tokens de GitHub que caducan.** GitHub invalida su refresh token en cuanto se usa. Si el cliente
+  envía dos refresh a la vez, el servidor comparte el resultado de la primera renovación durante 2 minutos, pero solo dentro de la
+  misma instancia; si caen en instancias distintas, una de las dos sesiones puede quedar sin acceso y habrá que volver a conectar.
+  Las peticiones en curso con el token de acceso anterior reciben 401 de GitHub justo después de una renovación.
 - **Sin estado = sin revocación individual en el servidor.** Un refresh token o un código de autorización robado sirve hasta que
   caduca (90 días / 2 minutos, este último además ligado a PKCE) o hasta que la persona revoca la app en
   <https://github.com/settings/applications>. Cambiar `TOKEN_SECRET` invalida todas las sesiones a la vez.

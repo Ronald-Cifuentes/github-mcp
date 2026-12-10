@@ -56,11 +56,11 @@ export default async function Home() {
           <ol style={{ paddingLeft: 20 }}>
             <li>
               El botón abre claude.ai con el formulario lleno; pulsa <b>Add</b>. (A mano: Customize → Connectors → <b>Add custom connector</b> →{" "}
-              <code style={code}>{`${base}${MCP_PATH}`}</code>.) En el celular ábrelo en el navegador: la app usa conectores pero no deja agregarlos.
+              <code style={code}>{`${base}${MCP_PATH}`}</code>.) Agregarlo desde la app móvil está en beta; si falla, hazlo desde claude.ai en el navegador o desde Claude Desktop.
             </li>
             <li>
-              Pulsa <b>Connect</b>, elige <b>Control total</b> o <b>Estándar</b>, y autoriza con <b>tu</b> GitHub. No hay que crear nada
-              más; las siguientes conexiones no vuelven a preguntar.
+              Pulsa <b>Connect</b>, elige <b>Control total</b> o <b>Estándar</b> (y, si quieres, <b>Conectar varias cuentas de GitHub</b>), y
+              autoriza con <b>tu</b> GitHub. No hay que crear nada más; las siguientes conexiones no vuelven a preguntar.
             </li>
           </ol>
           <p style={{ color: "#9198a1", fontSize: 14, marginBottom: 0 }}>

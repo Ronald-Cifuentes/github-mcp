@@ -9,7 +9,7 @@ directorio es global; los campos entre corchetes los completas tú.
 
 ## 2. Tools
 
-Se sincronizan solas desde el servidor: 100 herramientas, todas con `title` y `readOnlyHint` o `destructiveHint`.
+Se sincronizan solas desde el servidor: 101 herramientas, todas con `title` y `readOnlyHint` o `destructiveHint`.
 
 ## 3. Listing
 
@@ -27,6 +27,7 @@ Se sincronizan solas desde el servidor: 100 herramientas, todas con `title` y `r
   > • Releases and assets, GitHub Pages, webhooks, deploy keys, Actions/Dependabot/Codespaces secrets and variables
   > • Security alerts, notifications, gists and discussions
   > • Any other GitHub REST or GraphQL endpoint through endpoint search plus separate read and write tools
+  > • Several GitHub accounts in one connection: list_accounts shows them and every tool takes an optional account
   >
   > Read-only tools are annotated read-only and every tool that changes data is annotated destructive, so Claude asks before running it. When connecting, people choose between «Control total» and the narrower «Estándar» permission set.
   >
@@ -48,6 +49,7 @@ Se sincronizan solas desde el servidor: 100 herramientas, todas con `title` y `r
   - Inspect and re-run GitHub Actions workflows and read their logs
   - Manage releases, Pages, webhooks, secrets and variables
   - Reach any other GitHub REST or GraphQL endpoint
+  - Work across a personal and a work GitHub account in the same conversation
 - **What users need before connecting:** a GitHub account. For private repositories of organizations with OAuth app access
   restrictions, an organization owner must approve the app.
 - **Reads or writes data:** both.
