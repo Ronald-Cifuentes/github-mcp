@@ -44,6 +44,7 @@ export async function fetchGithubIdentity(token: string): Promise<GithubIdentity
 
 export function isAllowedLogin(login: string | undefined | null): boolean {
   if (!login) return false;
+  if (config.openAccess) return true;
   return config.allowedUsers.includes(login.toLowerCase());
 }
 

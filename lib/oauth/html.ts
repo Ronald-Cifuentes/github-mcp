@@ -42,10 +42,10 @@ export function consentPage(opts: {
 }): Response {
   const users = opts.allowedUsers.length
     ? opts.allowedUsers.map((u) => `<code>${escapeHtml(u)}</code>`).join(", ")
-    : "<strong>(ninguna configurada)</strong>";
+    : "cualquier cuenta de GitHub (cada persona usa solo sus propios permisos)";
   const body = `
 <h1>Conectar con tu GitHub</h1>
-<p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con tu cuenta.</p>
+<p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con <strong>tu propia cuenta</strong>.</p>
 <p>Al continuar, GitHub te pedirá autorizar la aplicación y volverás a <code>${escapeHtml(opts.redirectHost)}</code>.</p>
 <ul><li>Cuentas permitidas: ${users}</li><li>Acceso: repositorios, issues, PRs, Actions, organizaciones y configuración.</li></ul>
 <form method="post" action="/oauth/authorize">

@@ -21,7 +21,7 @@ export default async function Home() {
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   const base = config.baseUrl ?? `${proto}://${host}`;
-  const ready = config.oauthConfigured && config.allowedUsers.length > 0;
+  const ready = config.oauthConfigured;
 
   return (
     <main style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px 64px" }}>
@@ -34,15 +34,32 @@ export default async function Home() {
         <h2 style={{ marginTop: 0, fontSize: 18 }}>Estado</h2>
         <ul style={{ padding: 0, margin: 0 }}>
           <Check ok={config.oauthConfigured}>GitHub OAuth App configurada (GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET)</Check>
-          <Check ok={config.allowedUsers.length > 0}>
-            Cuentas permitidas (ALLOWED_GITHUB_USERS): {config.allowedUsers.length ? config.allowedUsers.join(", ") : "ninguna"}
+          <Check ok>
+            Acceso:{" "}
+            {config.openAccess
+              ? "abierto: cualquier persona se conecta con su propia cuenta de GitHub y solo usa sus propios permisos"
+              : `restringido a ${config.allowedUsers.join(", ")} (ALLOWED_GITHUB_USERS)`}
           </Check>
           <Check ok={Boolean(config.baseUrl)}>URL pública fija: {config.baseUrl ?? "(se usa la de la petición)"}</Check>
         </ul>
       </section>
 
+      {ready && (
+        <section style={card}>
+          <h2 style={{ marginTop: 0, fontSize: 18 }}>Usar este MCP (cualquier persona)</h2>
+          <ol style={{ paddingLeft: 20 }}>
+            <li>
+              En Claude → Customize → Connectors → <b>Add custom connector</b>, pega <code style={code}>{`${base}${MCP_PATH}`}</code>.
+            </li>
+            <li>
+              Pulsa <b>Connect</b>, inicia sesión con <b>tu</b> GitHub y pulsa <b>Authorize</b>. No hay que crear nada más.
+            </li>
+          </ol>
+        </section>
+      )}
+
       <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>{ready ? "Conectar en Claude" : "Configuración"}</h2>
+        <h2 style={{ marginTop: 0, fontSize: 18 }}>{ready ? "Desplegar tu propia copia (opcional)" : "Configuración"}</h2>
         <ol style={{ paddingLeft: 20 }}>
           <li>
             Crea una OAuth App en{" "}
@@ -54,8 +71,8 @@ export default async function Home() {
           </li>
           <li>
             En Vercel → Settings → Environment Variables define <code style={code}>GITHUB_CLIENT_ID</code>,{" "}
-            <code style={code}>GITHUB_CLIENT_SECRET</code> y <code style={code}>ALLOWED_GITHUB_USERS</code> (tu usuario de GitHub) y vuelve a
-            desplegar.
+            <code style={code}>GITHUB_CLIENT_SECRET</code> (y, si quieres restringir el acceso, <code style={code}>ALLOWED_GITHUB_USERS</code>) y
+            vuelve a desplegar. Esto lo hace solo quien despliega el servidor, una vez.
           </li>
           <li>
             En Claude → Customize → Connectors → <b>Add custom connector</b>, pega <code style={code}>{`${base}${MCP_PATH}`}</code> y pulsa{" "}

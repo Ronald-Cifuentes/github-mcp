@@ -160,7 +160,7 @@ export async function handleAuthorizeGet(req: Request) {
     clientName: client.name,
     redirectHost: safeUrl(effectiveRedirect)?.host ?? effectiveRedirect,
     requestToken,
-    allowedUsers: config.allowedUsers,
+    allowedUsers: config.openAccess ? [] : config.allowedUsers,
   });
 }
 
@@ -208,14 +208,6 @@ export async function handleCallback(req: Request) {
   }
   const identity = await fetchGithubIdentity(token).catch(() => null);
   if (!identity) return errorPage("No se pudo leer tu usuario de GitHub", "GitHub no aceptó el token recién emitido.", 502);
-  if (!config.allowedUsers.length) {
-    await revokeGithubToken(token).catch(() => false);
-    return errorPage(
-      "Falta la lista de cuentas permitidas",
-      `Agrega tu usuario (${identity.login}) en la variable ALLOWED_GITHUB_USERS de Vercel y vuelve a desplegar.`,
-      403,
-    );
-  }
   if (!isAllowedLogin(identity.login)) {
     await revokeGithubToken(token).catch(() => false);
     return errorPage("Cuenta no autorizada", `La cuenta de GitHub «${identity.login}» no está en ALLOWED_GITHUB_USERS.`, 403);

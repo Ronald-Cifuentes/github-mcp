@@ -52,11 +52,16 @@ export const config = {
   get githubClientSecret() {
     return process.env.GITHUB_CLIENT_SECRET?.trim() || "";
   },
-  /** Logins de GitHub que pueden autorizar el conector (minúsculas). */
+  /** Logins de GitHub que pueden autorizar el conector (minúsculas). Vacío o "*" = cualquier cuenta. */
   get allowedUsers(): string[] {
     const fromEnv = list(process.env.ALLOWED_GITHUB_USERS);
     const source = fromEnv.length ? fromEnv : (file.allowedGithubUsers ?? []);
     return source.map((s) => s.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  },
+  /** Acceso abierto: cualquier cuenta de GitHub puede conectarse y actúa solo con sus propios permisos. */
+  get openAccess(): boolean {
+    const users = this.allowedUsers;
+    return users.length === 0 || users.includes("*");
   },
   get githubScopes() {
     return process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_GITHUB_SCOPES;

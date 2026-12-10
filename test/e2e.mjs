@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 const PORT = 3999;
 const MOCK = 4010;
-const BASE = `http://localhost:${PORT}`;
+let BASE = `http://localhost:${PORT}`;
 const CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback";
 let failures = 0;
 const ok = (cond, msg) => {
@@ -32,9 +32,11 @@ const env = {
 
 const mock = spawn(process.execPath, ["test/mock-github.mjs"], { env: { ...env, MOCK_PORT: String(MOCK) }, stdio: "inherit" });
 const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env, stdio: ["ignore", "ignore", "inherit"] });
+const extra = [];
 const stop = () => {
   mock.kill();
   app.kill();
+  for (const p of extra) p.kill();
 };
 process.on("exit", stop);
 
@@ -263,6 +265,28 @@ try {
   const sdkCall = await client.callTool({ name: "get_me", arguments: {} });
   ok(JSON.stringify(sdkCall).includes("Ronald-Cifuentes"), "SDK callTool get_me");
   await client.close();
+
+  console.log("— open access (ALLOWED_GITHUB_USERS=*): every user connects with their own account");
+  const OPEN_PORT = 3997;
+  extra.push(
+    spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(OPEN_PORT)], {
+      env: { ...env, PORT: String(OPEN_PORT), PUBLIC_BASE_URL: `http://localhost:${OPEN_PORT}`, ALLOWED_GITHUB_USERS: "*" },
+      stdio: ["ignore", "ignore", "inherit"],
+    }),
+  );
+  BASE = `http://localhost:${OPEN_PORT}`;
+  await waitUp();
+  const other = await oauthFlow({ loginAs: "other" });
+  const otherBack = new URL(other.callback.headers.get("location") ?? "http://x/");
+  ok(other.callback.status === 302 && otherBack.searchParams.get("code"), "another GitHub account can connect");
+  const otherTokRes = await fetch(`${BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: otherBack.searchParams.get("code") ?? "", redirect_uri: CLAUDE_CB, client_id: other.client.client_id, code_verifier: other.verifier }),
+  });
+  const otherTok = await otherTokRes.json();
+  const otherMe = await rpc(otherTok.access_token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_me", arguments: {} } });
+  ok(JSON.stringify(otherMe.body).includes("intruder") && !JSON.stringify(otherMe.body).includes("Ronald-Cifuentes"), "each user acts only with their own GitHub identity");
 } catch (e) {
   failures++;
   console.error(e);

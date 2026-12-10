@@ -1,5 +1,5 @@
 {
-  "$comment": "Configuración NO secreta (se publica en el repo). Las variables de entorno de Vercel tienen prioridad. Nunca pongas aquí GITHUB_CLIENT_SECRET ni TOKEN_SECRET.",
-  "allowedGithubUsers": ["Ronald-Cifuentes"],
-  "githubClientId": ""
+  "$comment": "Configuración NO secreta (se publica en el repo). Las variables de entorno de Vercel tienen prioridad. Nunca pongas aquí GITHUB_CLIENT_SECRET ni TOKEN_SECRET. allowedGithubUsers vacío = cualquier cuenta de GitHub puede conectarse con sus propios permisos.",
+  "allowedGithubUsers": [],
+  "githubClientId": "Ov23liNMsCHCdzZl2ivA"
 }

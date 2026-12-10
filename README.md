@@ -8,17 +8,24 @@ Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo 
 
 91 herramientas en total. Se despliega en **Vercel** y se conecta a **claude.ai, Claude Desktop, la app móvil y Claude Code**.
 
+## Usarlo (cualquier persona)
+
+1. En Claude → *Customize → Connectors* → **Add custom connector**, pega `https://mcp-github.vercel.app/mcp`.
+2. Pulsa **Connect**, inicia sesión con **tu** GitHub y pulsa **Authorize**.
+
+Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su propia cuenta y Claude actúa **solo con los permisos de esa persona**; nadie usa las credenciales de otro. La OAuth App configurada en el servidor es solo la identidad del servidor ante GitHub (como el botón «Sign in with GitHub» de cualquier web) y la crea una única vez quien lo despliega.
+
 ## Seguridad
 
 - **OAuth 2.1 con GitHub como identidad**: Claude obtiene un token propio del servidor (cifrado, ligado a tu usuario); el token de GitHub nunca se expone.
-- **Solo las cuentas de `ALLOWED_GITHUB_USERS`** pueden conectarse. Cualquier otra cuenta se rechaza y su token se revoca.
+- **Cada usuario usa su propia cuenta**: el servidor guarda el token de GitHub de cada persona solo dentro de su propio token cifrado. Opcionalmente, `ALLOWED_GITHUB_USERS` restringe quién puede conectarse (vacío o `*` = cualquiera); las cuentas no permitidas se rechazan y su token se revoca.
 - Redirecciones permitidas solo hacia Claude (`https://claude.ai/api/mcp/auth_callback`) y loopback (Claude Code). PKCE S256 obligatorio.
 - Sin base de datos: códigos y tokens viajan cifrados (JWE A256GCM) con una clave derivada de `TOKEN_SECRET` (o del client secret).
 - El token de GitHub solo se envía a `api.github.com`/`uploads.github.com`; en redirecciones a otros hosts (logs, artefactos) se elimina.
 - Las herramientas destructivas están marcadas como tales para que Claude pida confirmación; puedes bloquear las que quieras en *Customize → Connectors*.
 - Revocar todo: borra la autorización en <https://github.com/settings/applications> o cambia `TOKEN_SECRET`.
 
-## Despliegue en Vercel
+## Desplegar tu propia copia en Vercel (solo quien opera el servidor, una vez)
 
 1. **Importa el repo** en <https://vercel.com/new> (framework: Next.js, sin cambios). Anota el dominio de producción, p. ej. `https://github-mcp-xxxx.vercel.app`.
 2. **Crea una GitHub OAuth App** en <https://github.com/settings/applications/new>:
@@ -31,7 +38,7 @@ Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo 
    | --- | --- |
    | `GITHUB_CLIENT_ID` | Client ID de la OAuth App |
    | `GITHUB_CLIENT_SECRET` | Client secret de la OAuth App |
-   | `ALLOWED_GITHUB_USERS` | Tu usuario de GitHub (varios separados por coma) |
+   | `ALLOWED_GITHUB_USERS` | *(opcional)* restringe el acceso a estos usuarios (separados por coma); vacío o `*` = cualquiera |
    | `TOKEN_SECRET` | *(recomendado)* cadena aleatoria larga, p. ej. `openssl rand -base64 48` |
 
 4. **Redeploy** (*Deployments → … → Redeploy*). La página principal del dominio muestra el estado y las URLs exactas.
