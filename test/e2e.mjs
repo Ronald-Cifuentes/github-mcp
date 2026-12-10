@@ -129,6 +129,19 @@ try {
   const www = unauth.headers.get("www-authenticate") ?? "";
   ok(unauth.status === 401 && www.includes(`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`), `401 + WWW-Authenticate (${www.slice(0, 120)})`);
 
+  const browser = await fetch(`${BASE}/mcp`, { headers: { accept: "text/html,application/xhtml+xml", "sec-fetch-dest": "document" } });
+  const browserHtml = await browser.text();
+  ok(
+    browser.status === 401 &&
+      (browser.headers.get("content-type") ?? "").includes("text/html") &&
+      browserHtml.includes("Agregar a Claude") &&
+      browserHtml.includes(`connectorUrl=${encodeURIComponent(`${BASE}/mcp`)}`) &&
+      (browser.headers.get("www-authenticate") ?? "").includes("resource_metadata="),
+    "browser opening /mcp gets a help page with the one-tap install link (still 401 + WWW-Authenticate)",
+  );
+  const sse = await fetch(`${BASE}/mcp`, { headers: { accept: "text/event-stream" } });
+  ok(sse.status === 401 && !(sse.headers.get("content-type") ?? "").includes("text/html"), "MCP clients still get the protocol 401");
+
   console.log("— registration policy");
   const evil = await fetch(`${BASE}/oauth/register`, {
     method: "POST",

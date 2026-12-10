@@ -1,7 +1,8 @@
 // MCP endpoint: Streamable HTTP (mcp-handler) protected by OAuth bearer tokens.
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
-import { config, MCP_PATH, SERVER_NAME, SERVER_VERSION } from "./config";
+import { baseUrlFor, claudeInstallLink, config, MCP_PATH, SERVER_NAME, SERVER_VERSION } from "./config";
 import { verifyMcpToken } from "./oauth/handlers";
+import { mcpHelpPage } from "./oauth/html";
 import { registerAllTools, SERVER_INSTRUCTIONS } from "./tools";
 
 const mcpHandler = createMcpHandler(
@@ -14,8 +15,24 @@ const mcpHandler = createMcpHandler(
   },
 );
 
+function isBrowserNavigation(req: Request) {
+  if (req.method !== "GET" || req.headers.has("authorization")) return false;
+  const accept = req.headers.get("accept") ?? "";
+  return req.headers.get("sec-fetch-dest") === "document" || (accept.includes("text/html") && !accept.includes("text/event-stream"));
+}
+
 export async function handleMcp(req: Request): Promise<Response> {
   const configuredBase = config.baseUrl;
+  if (isBrowserNavigation(req)) {
+    // A person opened the connector URL in a browser: explain what to do (keeping the 401 + WWW-Authenticate for clients).
+    const base = baseUrlFor(req);
+    console.log(`[mcp] GET 401 browser help page`);
+    return mcpHelpPage({
+      mcpUrl: `${base}${MCP_PATH}`,
+      installLink: claudeInstallLink(base),
+      wwwAuthenticate: `Bearer error="invalid_token", error_description="No authorization provided", resource_metadata="${base}/.well-known/oauth-protected-resource${MCP_PATH}"`,
+    });
+  }
   const authed = withMcpAuth(mcpHandler, verifyMcpToken, {
     required: true,
     resourceMetadataPath: `/.well-known/oauth-protected-resource${MCP_PATH}`,

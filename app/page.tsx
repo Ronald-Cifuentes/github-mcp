@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import type { CSSProperties, ReactNode } from "react";
-import { config, MCP_PATH } from "@/lib/config";
+import { claudeInstallLink, config, MCP_PATH } from "@/lib/config";
 import { ALL_TOOLS } from "@/lib/tools";
 
 export const dynamic = "force-dynamic";
@@ -47,9 +47,16 @@ export default async function Home() {
       {ready && (
         <section style={card}>
           <h2 style={{ marginTop: 0, fontSize: 18 }}>Usar este MCP (cualquier persona)</h2>
+          <a
+            href={claudeInstallLink(base)}
+            style={{ display: "block", textAlign: "center", textDecoration: "none", fontWeight: 600, padding: "12px 14px", borderRadius: 8, background: "#238636", color: "#fff", margin: "8px 0 12px" }}
+          >
+            Agregar a Claude
+          </a>
           <ol style={{ paddingLeft: 20 }}>
             <li>
-              En Claude → Customize → Connectors → <b>Add custom connector</b>, pega <code style={code}>{`${base}${MCP_PATH}`}</code>.
+              El botón abre claude.ai con el formulario lleno; pulsa <b>Add</b>. (A mano: Customize → Connectors → <b>Add custom connector</b> →{" "}
+              <code style={code}>{`${base}${MCP_PATH}`}</code>.) En el celular ábrelo en el navegador: la app usa conectores pero no deja agregarlos.
             </li>
             <li>
               Pulsa <b>Connect</b>, elige <b>Control total</b> o <b>Estándar</b>, y autoriza con <b>tu</b> GitHub. No hay que crear nada

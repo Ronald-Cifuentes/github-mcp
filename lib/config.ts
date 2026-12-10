@@ -151,6 +151,14 @@ export const SERVER_NAME = "github-mcp";
 export const SERVER_VERSION = "1.0.0";
 
 /** Origen público: PUBLIC_BASE_URL, dominio de producción de Vercel o el de la petición. */
+/** Official claude.ai link that opens «Add custom connector» with the name and URL prefilled. */
+export function claudeInstallLink(base: string) {
+  return (
+    "https://claude.ai/customize/connectors?modal=add-custom-connector" +
+    `&connectorName=${encodeURIComponent("GitHub MCP")}&connectorUrl=${encodeURIComponent(`${base}${MCP_PATH}`)}`
+  );
+}
+
 export function baseUrlFor(req?: Request): string {
   const configured = config.baseUrl;
   if (configured) return configured;

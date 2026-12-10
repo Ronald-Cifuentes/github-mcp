@@ -16,7 +16,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 ul{padding-left:20px;color:var(--muted);margin:8px 0}
 .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:12px;margin:10px 0;cursor:pointer}
 .opt input{margin-top:5px}.opt span{color:var(--muted)}details{margin-top:6px;font-size:13px}summary{cursor:pointer}
-.small{font-size:13px}a{color:inherit}`;
+.small{font-size:13px}a{color:inherit}
+a.btn{display:block;text-align:center;text-decoration:none;font-weight:600;padding:12px 14px;border-radius:8px;background:var(--accent);color:#fff;margin:16px 0}`;
 
 export function htmlPage(title: string, body: string, status = 200): Response {
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -70,4 +71,18 @@ export function consentPage(opts: {
 <button class="primary" type="submit" name="decision" value="approve">Continuar con GitHub</button></div>
 </form>`;
   return htmlPage("Autorizar acceso a GitHub", body);
+}
+
+/** Shown when a person opens the MCP URL in a browser (an API endpoint, not a page). */
+export function mcpHelpPage(opts: { mcpUrl: string; installLink: string; wwwAuthenticate: string }): Response {
+  const body = `
+<h1>Esta dirección es para Claude</h1>
+<p>Es la URL del conector de GitHub. No se abre en el navegador: se agrega a Claude una sola vez.</p>
+<p><a class="btn" href="${escapeHtml(opts.installLink)}">Agregar a Claude</a></p>
+<p class="small">El botón abre claude.ai con el formulario ya lleno. Pulsa <strong>Add</strong>, luego <strong>Connect</strong> y autoriza con tu GitHub.
+En el celular, ábrelo en el navegador: la app de Claude usa los conectores, pero no deja agregarlos.</p>
+<p class="small">A mano: claude.ai → Customize → Connectors → Add custom connector → <code>${escapeHtml(opts.mcpUrl)}</code></p>`;
+  const res = htmlPage("GitHub MCP · agregar a Claude", body, 401);
+  res.headers.set("WWW-Authenticate", opts.wwwAuthenticate);
+  return res;
 }

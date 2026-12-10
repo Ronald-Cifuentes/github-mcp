@@ -10,7 +10,7 @@ Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo 
 
 ## Usarlo (cualquier persona)
 
-1. En Claude → *Customize → Connectors* → **Add custom connector**, pega `https://mcp-github.vercel.app/mcp` (en *OAuth client* deja **Use Claude's published identity**).
+1. Abre el enlace de instalación (formulario ya lleno): <https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=GitHub%20MCP&connectorUrl=https%3A%2F%2Fmcp-github.vercel.app%2Fmcp> y pulsa **Add**. A mano: *Customize → Connectors* → **Add custom connector** → `https://mcp-github.vercel.app/mcp` (en *OAuth client* deja **Use Claude's published identity**). En el celular hazlo desde el navegador: la app usa conectores, pero no deja agregarlos.
 2. Pulsa **Connect**, elige el nivel de permisos y autoriza con **tu** GitHub:
    - **Control total** (por defecto): todo lo que tu cuenta puede hacer, incluido borrar repos y administrar organizaciones, webhooks y llaves.
    - **Estándar**: repos, archivos, PRs, issues, Actions, proyectos, gists y notificaciones; sin borrar repos ni administrar organizaciones.
