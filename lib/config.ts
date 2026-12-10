@@ -1,0 +1,129 @@
+// Configuración leída de variables de entorno (Vercel → Settings → Environment Variables).
+
+const list = (value: string | undefined): string[] =>
+  (value ?? "")
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const int = (value: string | undefined, fallback: number): number => {
+  const n = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+const trimSlash = (u: string) => u.replace(/\/+$/, "");
+
+// Scopes clásicos de OAuth App: cubren prácticamente todo lo que la API permite a un usuario.
+export const DEFAULT_GITHUB_SCOPES = [
+  "repo",
+  "workflow",
+  "delete_repo",
+  "admin:org",
+  "admin:repo_hook",
+  "admin:org_hook",
+  "admin:public_key",
+  "admin:gpg_key",
+  "admin:ssh_signing_key",
+  "write:packages",
+  "delete:packages",
+  "gist",
+  "notifications",
+  "user",
+  "project",
+  "write:discussion",
+  "codespace",
+  "security_events",
+  "read:audit_log",
+].join(" ");
+
+function vercelBaseUrl(): string | undefined {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return host ? `https://${host}` : undefined;
+}
+
+export const config = {
+  get githubClientId() {
+    return process.env.GITHUB_CLIENT_ID?.trim() || "";
+  },
+  get githubClientSecret() {
+    return process.env.GITHUB_CLIENT_SECRET?.trim() || "";
+  },
+  /** Logins de GitHub que pueden autorizar el conector (minúsculas). */
+  get allowedUsers(): string[] {
+    return list(process.env.ALLOWED_GITHUB_USERS).map((s) => s.toLowerCase().replace(/^@/, ""));
+  },
+  get githubScopes() {
+    return process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_GITHUB_SCOPES;
+  },
+  get tokenSecret() {
+    return process.env.TOKEN_SECRET?.trim() || "";
+  },
+  /** URL pública canónica del despliegue, sin barra final. */
+  get baseUrl(): string | undefined {
+    const explicit = process.env.PUBLIC_BASE_URL?.trim();
+    if (explicit) return trimSlash(explicit);
+    return vercelBaseUrl();
+  },
+  get githubApiUrl() {
+    return trimSlash(process.env.GITHUB_API_URL?.trim() || "https://api.github.com");
+  },
+  get githubUploadsUrl() {
+    return trimSlash(process.env.GITHUB_UPLOADS_URL?.trim() || "https://uploads.github.com");
+  },
+  get githubWebUrl() {
+    return trimSlash(process.env.GITHUB_WEB_URL?.trim() || "https://github.com");
+  },
+  get githubApiVersion() {
+    return process.env.GITHUB_API_VERSION?.trim() || "2022-11-28";
+  },
+  get accessTokenTtl() {
+    return int(process.env.ACCESS_TOKEN_TTL_SECONDS, 24 * 3600);
+  },
+  get refreshTokenTtl() {
+    return int(process.env.REFRESH_TOKEN_TTL_SECONDS, 365 * 24 * 3600);
+  },
+  /** URIs de redirección adicionales permitidas para clientes OAuth (además de Claude y loopback). */
+  get extraRedirectUris(): string[] {
+    return list(process.env.ALLOWED_REDIRECT_URIS);
+  },
+  /** Hosts permitidos para Client ID Metadata Documents (CIMD). */
+  get cimdHosts(): string[] {
+    const custom = list(process.env.CIMD_ALLOWED_HOSTS);
+    return custom.length ? custom : ["claude.ai", "claude.com", "anthropic.com"];
+  },
+  /** Modo token estático (opcional): claves que el cliente envía como Bearer. */
+  get staticApiKeys(): string[] {
+    return list(process.env.MCP_API_KEYS);
+  },
+  /** Token de GitHub usado en modo token estático. */
+  get staticGithubToken() {
+    return process.env.GITHUB_TOKEN?.trim() || "";
+  },
+  get maxOutputChars() {
+    return int(process.env.MAX_OUTPUT_CHARS, 60000);
+  },
+  get oauthConfigured() {
+    return Boolean(this.githubClientId && this.githubClientSecret);
+  },
+  get staticModeConfigured() {
+    return Boolean(this.staticApiKeys.length && this.staticGithubToken);
+  },
+};
+
+export const MCP_PATH = "/mcp";
+export const SERVER_NAME = "github-mcp";
+export const SERVER_VERSION = "1.0.0";
+
+/** Origen público: PUBLIC_BASE_URL, dominio de producción de Vercel o el de la petición. */
+export function baseUrlFor(req?: Request): string {
+  const configured = config.baseUrl;
+  if (configured) return configured;
+  if (req) {
+    const h = req.headers;
+    const host = h.get("x-forwarded-host")?.split(",")[0]?.trim() || h.get("host");
+    const proto = h.get("x-forwarded-proto")?.split(",")[0]?.trim() || new URL(req.url).protocol.replace(":", "");
+    if (host) return `${proto}://${host}`;
+    return new URL(req.url).origin;
+  }
+  return "http://localhost:3000";
+}
