@@ -39,7 +39,9 @@ export const SERVER_INSTRUCTIONS = `Unified GitHub MCP server acting as the auth
   3) github_api_read (GET) or github_api_write (POST/PUT/PATCH/DELETE). GraphQL: github_graphql_query / github_graphql_mutation.
 - To upload a whole project use push_files (one commit, creates the branch, works on empty repos).
 - Destructive or irreversible actions (deleting repos/branches/releases, transferring, force-pushing, merging, changing visibility) need explicit user confirmation first.
-- Call get_me to learn the user's login and granted scopes.`;
+- Read-only tools are annotated readOnlyHint; everything else changes state.
+- Call get_me to learn the user's login and granted scopes. A 403 naming missing scopes usually means the user connected with the
+  «Estándar» preset: tell them to open /oauth/forget on this server, reconnect the connector and choose «Control total».`;
 
 export function registerAllTools(server: McpServer) {
   registerTools(server, ALL_TOOLS);

@@ -22,15 +22,14 @@ const alertSummary = (kind: keyof typeof ALERT_PATH, x: O) => {
 
 export const securityTools = [
   tool({
-    name: "security_alerts",
-    title: "Alertas de seguridad",
-    kind: "write",
-    description: `List, get or update security alerts. kind: code_scanning | dependabot | secret_scanning.
-Omit repo to list across an organization (owner = org). update: code_scanning/dependabot take state ('open'|'dismissed') with
-dismissed_reason/dismissed_comment; secret_scanning takes state ('open'|'resolved') with resolution/resolution_comment.`,
+    name: "security_alerts_read",
+    title: "Ver alertas de seguridad",
+    kind: "read",
+    description: `List or get security alerts. kind: code_scanning | dependabot | secret_scanning.
+Omit repo to list across an organization (owner = org).`,
     input: z.object({
       kind: z.enum(["code_scanning", "dependabot", "secret_scanning"]),
-      action: z.enum(["list", "get", "update"]),
+      action: z.enum(["list", "get"]),
       owner: z.string().min(1),
       repo: z.string().optional(),
       alert_number: z.number().int().optional(),
@@ -42,9 +41,6 @@ dismissed_reason/dismissed_comment; secret_scanning takes state ('open'|'resolve
       package: z.string().optional(),
       secret_type: z.string().optional(),
       resolution: z.string().optional(),
-      dismissed_reason: z.string().optional(),
-      dismissed_comment: z.string().optional(),
-      resolution_comment: z.string().optional(),
       page,
       perPage,
     }),
@@ -60,15 +56,41 @@ dismissed_reason/dismissed_comment; secret_scanning takes state ('open'|'resolve
         return items.map((x) => alertSummary(a.kind, x));
       }
       if (!a.repo || !a.alert_number) throw new ToolInputError("repo and alert_number are required");
-      const path = `/repos/{owner}/{repo}/${seg}/alerts/{alert_number}`;
-      const pathParams = { owner: a.owner, repo: a.repo, alert_number: a.alert_number };
-      if (a.action === "get") return compact(await gh.get(path, { pathParams }));
-      if (!a.state) throw new ToolInputError("state is required for update");
+      return compact(
+        await gh.get(`/repos/{owner}/{repo}/${seg}/alerts/{alert_number}`, {
+          pathParams: { owner: a.owner, repo: a.repo, alert_number: a.alert_number },
+        }),
+      );
+    },
+  }),
+
+  tool({
+    name: "update_security_alert",
+    title: "Cerrar/reabrir alerta de seguridad",
+    kind: "write",
+    description: `Update a security alert. code_scanning/dependabot: state 'open'|'dismissed' with dismissed_reason/dismissed_comment.
+secret_scanning: state 'open'|'resolved' with resolution/resolution_comment.`,
+    input: z.object({
+      kind: z.enum(["code_scanning", "dependabot", "secret_scanning"]),
+      owner: z.string().min(1),
+      repo: z.string().min(1),
+      alert_number: z.number().int(),
+      state: z.string().min(1),
+      dismissed_reason: z.string().optional(),
+      dismissed_comment: z.string().optional(),
+      resolution: z.string().optional(),
+      resolution_comment: z.string().optional(),
+    }),
+    run: async (a, gh) => {
       const body =
         a.kind === "secret_scanning"
           ? { state: a.state, resolution: a.resolution, resolution_comment: a.resolution_comment }
           : { state: a.state, dismissed_reason: a.dismissed_reason, dismissed_comment: a.dismissed_comment };
-      return alertSummary(a.kind, await gh.patch<O>(path, { pathParams, body }));
+      const updated = await gh.patch<O>(`/repos/{owner}/{repo}/${ALERT_PATH[a.kind]}/alerts/{alert_number}`, {
+        pathParams: { owner: a.owner, repo: a.repo, alert_number: a.alert_number },
+        body,
+      });
+      return alertSummary(a.kind, updated);
     },
   }),
 

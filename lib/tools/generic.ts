@@ -96,7 +96,7 @@ Supports automatic pagination (paginate=true), field selection (fields) and raw/
     kind: "destructive",
     description: `Call ANY mutating GitHub REST API endpoint (POST, PUT, PATCH, DELETE): repository settings, collaborators, teams, org admin,
 rulesets, environments, packages, codespaces, deployments, checks, reactions, etc. Use github_find_endpoints/github_endpoint_details to find
-the endpoint and its body fields. For secrets use manage_secrets (values must be encrypted); for file commits prefer push_files.
+the endpoint and its body fields. For secrets use secrets_write (values must be encrypted); for file commits prefer push_files.
 Set uploads=true (or pass an uploads.github.com URL) for release asset uploads with body_base64.`,
     input: z.object({
       method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),

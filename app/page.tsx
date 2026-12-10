@@ -52,9 +52,18 @@ export default async function Home() {
               En Claude → Customize → Connectors → <b>Add custom connector</b>, pega <code style={code}>{`${base}${MCP_PATH}`}</code>.
             </li>
             <li>
-              Pulsa <b>Connect</b>, inicia sesión con <b>tu</b> GitHub y pulsa <b>Authorize</b>. No hay que crear nada más.
+              Pulsa <b>Connect</b>, elige <b>Control total</b> o <b>Estándar</b>, y autoriza con <b>tu</b> GitHub. No hay que crear nada
+              más; las siguientes conexiones no vuelven a preguntar.
             </li>
           </ol>
+          <p style={{ color: "#9198a1", fontSize: 14, marginBottom: 0 }}>
+            ¿Organizaciones? GitHub bloquea por defecto las OAuth Apps en organizaciones nuevas: en la pantalla de GitHub pulsa{" "}
+            <b>Grant</b> (si eres owner) o <b>Request</b>. Para cambiar de nivel de permisos abre{" "}
+            <a href="/oauth/forget" style={{ color: "inherit" }}>
+              /oauth/forget
+            </a>{" "}
+            y reconecta el conector. Revocar: <a href="https://github.com/settings/applications" style={{ color: "inherit" }}>github.com/settings/applications</a>.
+          </p>
         </section>
       )}
 

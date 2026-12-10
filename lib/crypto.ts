@@ -38,7 +38,7 @@ async function keys() {
   return cachedKeys;
 }
 
-export type Purpose = "client" | "authreq" | "ghstate" | "code" | "access" | "refresh";
+export type Purpose = "client" | "authreq" | "ghstate" | "code" | "access" | "refresh" | "consent";
 
 export async function seal(purpose: Purpose, payload: Record<string, unknown>, ttlSeconds: number): Promise<string> {
   const { jwe } = await keys();

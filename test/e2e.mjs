@@ -53,7 +53,7 @@ async function waitUp() {
 
 const b64url = (buf) => buf.toString("base64url");
 
-async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB } = {}) {
+async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB, preset } = {}) {
   let client = { client_id: clientId };
   if (!clientId) {
     const reg = await fetch(`${BASE}/oauth/register`, {
@@ -78,18 +78,20 @@ async function oauthFlow({ loginAs, clientId, redirectUri = CLAUDE_CB } = {}) {
   }).forEach(([k, v]) => authUrl.searchParams.set(k, v));
   const consent = await fetch(authUrl);
   const html = await consent.text();
+  const csrfCookie = (consent.headers.get("set-cookie") ?? "").split(";")[0];
   const requestToken = html.match(/name="request" value="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
   const approve = await fetch(`${BASE}/oauth/authorize`, {
     method: "POST",
     redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ request: requestToken ?? "", decision: "approve" }),
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: csrfCookie, "sec-fetch-site": "same-origin" },
+    body: new URLSearchParams({ request: requestToken ?? "", decision: "approve", ...(preset ? { preset } : {}) }),
   });
   const ghAuthorize = new URL(approve.headers.get("location"));
+  const cookie = (approve.headers.get("set-cookie") ?? "").split(";")[0];
   if (loginAs) ghAuthorize.searchParams.set("login_as", loginAs);
   const ghRedirect = await fetch(ghAuthorize, { redirect: "manual" });
   const callback = await fetch(ghRedirect.headers.get("location"), { redirect: "manual" });
-  return { client, verifier, consent, html, approve, ghAuthorize, callback };
+  return { client, verifier, consent, html, approve, ghAuthorize, callback, cookie, authUrl, csrfCookie, requestToken };
 }
 
 async function rpc(token, body) {
@@ -143,6 +145,57 @@ try {
   const back = new URL(flow.callback.headers.get("location"));
   ok(back.origin + back.pathname === CLAUDE_CB && back.searchParams.get("state") === "st-123" && back.searchParams.get("code"), "callback returns code + state to Claude");
   ok(back.searchParams.get("iss") === BASE, "iss parameter");
+  ok(flow.html.includes("Control total") && flow.html.includes("delete_repo") && flow.html.includes(CLAUDE_CB), "consent shows presets, GitHub scopes and redirect URI");
+  ok(flow.ghAuthorize.searchParams.get("scope").includes("delete_repo"), "default preset = Control total");
+
+  console.log("— consent CSRF protection");
+  ok(/^ghmcp-csrf=/.test(flow.csrfCookie) && /SameSite=Strict/i.test(flow.consent.headers.get("set-cookie") ?? ""), "consent page sets a SameSite=Strict CSRF cookie");
+  const fresh = await fetch(flow.authUrl);
+  const freshToken = (await fresh.text()).match(/name="request" value="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&") ?? "";
+  const freshCookie = (fresh.headers.get("set-cookie") ?? "").split(";")[0];
+  const postNoCookie = await fetch(`${BASE}/oauth/authorize`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ request: freshToken, decision: "approve" }),
+  });
+  ok(postNoCookie.status === 403, `approval without the CSRF cookie is rejected (${postNoCookie.status})`);
+  const postCrossSite = await fetch(`${BASE}/oauth/authorize`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: freshCookie, "sec-fetch-site": "cross-site" },
+    body: new URLSearchParams({ request: freshToken, decision: "approve" }),
+  });
+  ok(postCrossSite.status === 403, `cross-site approval is rejected (${postCrossSite.status})`);
+  const postWrongCookie = await fetch(`${BASE}/oauth/authorize`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: "ghmcp-csrf=AAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    body: new URLSearchParams({ request: freshToken, decision: "approve" }),
+  });
+  ok(postWrongCookie.status === 403, "approval with someone else's CSRF value is rejected");
+
+  console.log("— remembered consent + presets");
+  ok(flow.cookie.startsWith("ghmcp-consent=") && /HttpOnly/i.test(flow.approve.headers.get("set-cookie")), "approval sets an HttpOnly consent cookie");
+  const again = await fetch(flow.authUrl, { redirect: "manual", headers: { cookie: flow.cookie } });
+  const againLoc = new URL(again.headers.get("location") ?? "http://x/");
+  ok(again.status === 302 && againLoc.pathname === "/login/oauth/authorize" && againLoc.searchParams.get("scope").includes("delete_repo"), "second connect skips the consent page");
+  const otherClient = await (await fetch(`${BASE}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ client_name: "Otro", redirect_uris: [CLAUDE_CB], token_endpoint_auth_method: "none" }),
+  })).json();
+  const otherUrl = new URL(flow.authUrl);
+  otherUrl.searchParams.set("client_id", otherClient.client_id);
+  const otherRes = await fetch(otherUrl, { redirect: "manual", headers: { cookie: flow.cookie } });
+  ok(otherRes.status === 200 && (await otherRes.text()).includes("Continuar con GitHub"), "consent is per client (a different client still sees it)");
+  const std = await oauthFlow({ preset: "standard" });
+  const stdScope = std.ghAuthorize.searchParams.get("scope");
+  ok(stdScope.includes("repo") && !stdScope.includes("delete_repo") && !stdScope.includes("admin:org"), `Estándar preset scopes (${stdScope})`);
+  const stdAgain = await fetch(std.authUrl, { redirect: "manual", headers: { cookie: std.cookie } });
+  ok(!(new URL(stdAgain.headers.get("location") ?? "http://x/").searchParams.get("scope") ?? "delete_repo").includes("delete_repo"), "remembered preset is reused");
+  const forget = await fetch(`${BASE}/oauth/forget`);
+  ok(forget.status === 200 && /Max-Age=0/.test(forget.headers.get("set-cookie") ?? ""), "/oauth/forget clears the decision");
 
   const badVerifier = await fetch(`${BASE}/oauth/token`, {
     method: "POST",
@@ -190,6 +243,11 @@ try {
   ok(tools.length >= 80, `tools/list → ${tools.length} tools`);
   const del = tools.find((t) => t.name === "delete_repository");
   ok(del?.annotations?.destructiveHint === true && tools.find((t) => t.name === "get_me")?.annotations?.readOnlyHint === true, "annotations");
+  const readNamed = tools.filter((t) => /(^(?!mark_).*_read$|^get_|^list_|^search_)/.test(t.name));
+  const wrong = readNamed.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
+  ok(wrong.length === 0, `every read/get/list/search tool is read-only (${wrong.join(", ") || "ok"})`);
+  const writeNamed = tools.filter((t) => /_write$/.test(t.name));
+  ok(writeNamed.length >= 8 && writeNamed.every((t) => t.annotations?.readOnlyHint === false), `write tools are not read-only (${writeNamed.length})`);
 
   const call = async (name, args = {}) => {
     const r = await rpc(tokens.access_token, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } });
@@ -202,8 +260,8 @@ try {
   ok(!r.isError && r.text.includes("Ronald-Cifuentes"), "get_me");
   r = await call("create_repository", { name: "demo", description: "test" });
   ok(!r.isError && r.text.includes("Ronald-Cifuentes/demo") && r.text.includes('"created": true'), "create_repository");
-  r = await call("manage_secrets", { action: "set", owner: "Ronald-Cifuentes", repo: "demo", name: "API_KEY", value: "s3cr3t-value" });
-  ok(!r.isError && r.text.includes("created"), `manage_secrets set (${r.text.slice(0, 80)})`);
+  r = await call("secrets_write", { action: "set", owner: "Ronald-Cifuentes", repo: "demo", name: "API_KEY", value: "s3cr3t-value" });
+  ok(!r.isError && r.text.includes("created"), `secrets_write set (${r.text.slice(0, 80)})`);
   r = await call("push_files", {
     owner: "Ronald-Cifuentes",
     repo: "demo",

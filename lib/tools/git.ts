@@ -195,23 +195,32 @@ export const gitTools = [
   }),
 
   tool({
-    name: "manage_branch_protection",
-    title: "Protección de rama",
+    name: "get_branch_protection",
+    title: "Ver protección de rama",
+    kind: "read",
+    description: "Get the classic branch protection settings of a branch (rulesets: github_api_read on /repos/{owner}/{repo}/rulesets).",
+    input: z.object({ owner, repo, branch: z.string().min(1) }),
+    run: async (a, gh) =>
+      compact(await gh.get("/repos/{owner}/{repo}/branches/{branch}/protection", { pathParams: { ...rp(a), branch: a.branch } })),
+  }),
+
+  tool({
+    name: "branch_protection_write",
+    title: "Cambiar protección de rama",
     kind: "destructive",
-    description: `Get, set or remove classic branch protection. For 'update', 'settings' is the full PUT body, e.g.
+    description: `Set ('update') or remove ('delete') classic branch protection. For 'update', 'settings' is the full PUT body, e.g.
 {"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":true,"required_pull_request_reviews":{"required_approving_review_count":1},"restrictions":null}
 (all four keys are required; use null to disable one). For rulesets use github_api_write on /repos/{owner}/{repo}/rulesets.`,
     input: z.object({
       owner,
       repo,
       branch: z.string().min(1),
-      action: z.enum(["get", "update", "delete"]),
+      action: z.enum(["update", "delete"]),
       settings: z.record(z.string(), z.unknown()).optional(),
     }),
     run: async (a, gh) => {
       const pathParams = { ...rp(a), branch: a.branch };
       const path = "/repos/{owner}/{repo}/branches/{branch}/protection";
-      if (a.action === "get") return compact(await gh.get(path, { pathParams }));
       if (a.action === "delete") {
         await gh.delete(path, { pathParams });
         return { protection_removed: a.branch };

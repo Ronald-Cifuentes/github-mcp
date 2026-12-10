@@ -6,12 +6,19 @@ Servidor [MCP](https://modelcontextprotocol.io) para que Claude controle **todo 
 - **Lo que al oficial le falta**: editar la configuración del repo, transferirlo, colaboradores, ramas protegidas, webhooks, deploy keys, *secrets* cifrados, variables de Actions, GitHub Pages, releases y subida de assets.
 - **Acceso universal a la API**: `github_api_read` / `github_api_write` llaman a cualquier endpoint REST, `github_graphql_query` / `github_graphql_mutation` a GraphQL, y `github_find_endpoints` / `github_endpoint_details` buscan entre las ~1300 operaciones de la [descripción OpenAPI oficial](https://github.com/github/rest-api-description). Si la API de GitHub lo permite a tu usuario, este servidor lo puede hacer.
 
-91 herramientas en total. Se despliega en **Vercel** y se conecta a **claude.ai, Claude Desktop, la app móvil y Claude Code**.
+100 herramientas en total, separadas en lectura (marcadas `readOnlyHint`: Claude puede ejecutarlas sin pedir confirmación) y escritura (marcadas para que Claude pida confirmación). Se despliega en **Vercel** y se conecta a **claude.ai, Claude Desktop, la app móvil y Claude Code**.
 
 ## Usarlo (cualquier persona)
 
-1. En Claude → *Customize → Connectors* → **Add custom connector**, pega `https://mcp-github.vercel.app/mcp`.
-2. Pulsa **Connect**, inicia sesión con **tu** GitHub y pulsa **Authorize**.
+1. En Claude → *Customize → Connectors* → **Add custom connector**, pega `https://mcp-github.vercel.app/mcp` (en *OAuth client* deja **Use Claude's published identity**).
+2. Pulsa **Connect**, elige el nivel de permisos y autoriza con **tu** GitHub:
+   - **Control total** (por defecto): todo lo que tu cuenta puede hacer, incluido borrar repos y administrar organizaciones, webhooks y llaves.
+   - **Estándar**: repos, archivos, PRs, issues, Actions, proyectos, gists y notificaciones; sin borrar repos ni administrar organizaciones.
+3. Las siguientes conexiones desde el mismo navegador no vuelven a mostrar la pantalla de permisos (y GitHub tampoco, si ya autorizaste esos permisos).
+
+Para cambiar de nivel: abre `https://mcp-github.vercel.app/oauth/forget` y vuelve a conectar el conector.
+
+**Organizaciones**: GitHub activa por defecto las restricciones de OAuth Apps en organizaciones nuevas. En la pantalla de autorización de GitHub pulsa **Grant** junto a la organización (si eres owner) o **Request** (un owner debe aprobarla); si no, Claude no verá sus repos privados.
 
 Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su propia cuenta y Claude actúa **solo con los permisos de esa persona**; nadie usa las credenciales de otro. La OAuth App configurada en el servidor es solo la identidad del servidor ante GitHub (como el botón «Sign in with GitHub» de cualquier web) y la crea una única vez quien lo despliega.
 
@@ -20,6 +27,8 @@ Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su pr
 - **OAuth 2.1 con GitHub como identidad**: Claude obtiene un token propio del servidor (cifrado, ligado a tu usuario); el token de GitHub nunca se expone.
 - **Cada usuario usa su propia cuenta**: el servidor guarda el token de GitHub de cada persona solo dentro de su propio token cifrado. Opcionalmente, `ALLOWED_GITHUB_USERS` restringe quién puede conectarse (vacío o `*` = cualquiera); las cuentas no permitidas se rechazan y su token se revoca.
 - Redirecciones permitidas solo hacia Claude (`https://claude.ai/api/mcp/auth_callback`) y loopback (Claude Code). PKCE S256 obligatorio.
+- Pantalla de consentimiento propia por cliente (requisito de MCP para servidores proxy): muestra el cliente, los scopes de GitHub y la URL de retorno; protegida contra CSRF (cookie `SameSite=Strict` + valor ligado a la solicitud) y contra iframes. La decisión se recuerda un año en una cookie cifrada, ligada a ese cliente y esa URL de retorno exactos.
+- Tokens del servidor: acceso 1 hora, refresh 90 días (se renueva al usarse). En cada refresh se comprueba de nuevo el token de GitHub, así que revocar la app en GitHub corta el acceso.
 - Sin base de datos: códigos y tokens viajan cifrados (JWE A256GCM) con una clave derivada de `TOKEN_SECRET` (o del client secret).
 - El token de GitHub solo se envía a `api.github.com`/`uploads.github.com`; en redirecciones a otros hosts (logs, artefactos) se elimina.
 - Las herramientas destructivas están marcadas como tales para que Claude pida confirmación; puedes bloquear las que quieras en *Customize → Connectors*.
@@ -53,8 +62,9 @@ Nada más: no hay que crear tokens ni variables. Cada persona autoriza con su pr
 | Variable | Uso |
 | --- | --- |
 | `PUBLIC_BASE_URL` | URL pública fija (por defecto el dominio de producción de Vercel) |
-| `GITHUB_OAUTH_SCOPES` | Scopes pedidos a GitHub (por defecto: todos los necesarios para controlarlo todo) |
-| `ACCESS_TOKEN_TTL_SECONDS` / `REFRESH_TOKEN_TTL_SECONDS` | Vida de los tokens (1 día / 1 año) |
+| `GITHUB_OAUTH_SCOPES` | Scopes del nivel «Control total» (por defecto: todos los necesarios para controlarlo todo) |
+| `GITHUB_OAUTH_SCOPES_STANDARD` | Scopes del nivel «Estándar» |
+| `ACCESS_TOKEN_TTL_SECONDS` / `REFRESH_TOKEN_TTL_SECONDS` | Vida de los tokens (1 hora / 90 días) |
 | `MCP_API_KEYS` + `GITHUB_TOKEN` | Modo alternativo sin OAuth: clientes que envían `Authorization: Bearer <clave>` usan el PAT `GITHUB_TOKEN` |
 | `ALLOWED_REDIRECT_URIS` | Redirecciones OAuth extra (otros clientes MCP) |
 | `GITHUB_API_URL`, `GITHUB_UPLOADS_URL`, `GITHUB_WEB_URL` | GitHub Enterprise |

@@ -50,12 +50,15 @@ export const maxChars = z
 export class ToolInputError extends Error {}
 
 function hintFor(e: GithubApiError): string | undefined {
-  if (e.status === 404) return "Not found, or the token cannot see this resource (private repo/org without access).";
-  if (e.status === 401) return "GitHub rejected the token. Reconnect the connector.";
+  if (e.status === 404)
+    return "Not found, or the token cannot see it (private repo/org without access, an org that hasn't approved this OAuth app, or a scope missing from the «Estándar» preset).";
+  if (e.status === 401)
+    return "GitHub rejected the token (the authorization was revoked or expired). The user should disconnect and reconnect the connector.";
   if (e.status === 403) {
     const accepted = e.headers.get("x-accepted-oauth-scopes");
     if (e.headers.get("x-ratelimit-remaining") === "0") return "Rate limit exhausted; wait until the reset time.";
-    if (accepted) return `This endpoint needs one of these OAuth scopes: ${accepted}.`;
+    if (accepted)
+      return `This endpoint needs one of these OAuth scopes: ${accepted}. If the connection lacks it (e.g. it was authorized with the «Estándar» preset), the user should open ${config.baseUrl || ""}/oauth/forget, then disconnect and reconnect the connector and choose «Control total».`;
     return "Forbidden: missing permission, org OAuth app restrictions, or SAML SSO authorization required.";
   }
   if (e.status === 409) return "Conflict (e.g. empty repository, or a stale SHA).";

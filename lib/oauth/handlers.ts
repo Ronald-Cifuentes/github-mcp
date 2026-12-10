@@ -1,11 +1,11 @@
 // Servidor de autorización OAuth 2.1 sin estado que delega la identidad en GitHub.
 // Flujo: Claude → /oauth/authorize (consentimiento) → GitHub → /oauth/callback → Claude → /oauth/token.
 import type { AuthInfo } from "@modelcontextprotocol/server";
-import { config, baseUrlFor, MCP_PATH } from "../config";
+import { config, baseUrlFor, MCP_PATH, type ScopePreset } from "../config";
 import { clientSecretFor, seal, sha256Base64Url, timingSafeEqual, tryUnseal, unseal } from "../crypto";
 import { ClientError, clientAllowsRedirect, registerClient, resolveClient, safeUrl, type OAuthClient } from "./clients";
 import { exchangeGithubCode, fetchGithubIdentity, isAllowedLogin, revokeGithubToken } from "./github";
-import { consentPage, errorPage } from "./html";
+import { consentPage, errorPage, htmlPage } from "./html";
 
 const SUPPORTED_SCOPES = ["github", "offline_access"];
 
@@ -92,6 +92,8 @@ interface AuthRequest extends Record<string, unknown> {
   res?: string;
   sc: string;
   cn: string;
+  gp?: ScopePreset;
+  xs?: string;
 }
 
 function normalizeScope(scope: string | null): string {
@@ -113,6 +115,73 @@ function setupMissingPage() {
     "Faltan GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET en las variables de entorno de Vercel. Abre la página principal del servidor para ver los pasos.",
     503,
   );
+}
+
+// ---- Remembered consent (per browser, client and redirect URI) ----
+
+const CONSENT_TTL = 365 * 24 * 3600;
+const consentCookieName = (base: string) => (base.startsWith("https://") ? "__Host-ghmcp-consent" : "ghmcp-consent");
+
+function cookieValue(req: Request, name: string): string | undefined {
+  const raw = req.headers.get("cookie") ?? "";
+  for (const part of raw.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return undefined;
+}
+
+function setCookie(base: string, name: string, value: string, maxAge: number, sameSite: "Lax" | "Strict") {
+  const secure = base.startsWith("https://") ? "; Secure" : "";
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=${sameSite}${secure}`;
+}
+
+function cookieHeader(base: string, value: string, maxAge: number) {
+  return setCookie(base, consentCookieName(base), value, maxAge, "Lax");
+}
+
+// CSRF protection for the consent form (double-submit): a per-browser random value lives in a SameSite=Strict
+// cookie and inside the sealed request; a cross-site POST carries neither the cookie nor a matching value.
+const csrfCookieName = (base: string) => (base.startsWith("https://") ? "__Host-ghmcp-csrf" : "ghmcp-csrf");
+
+function csrfValue(req: Request, base: string): { value: string; fresh: boolean } {
+  const existing = cookieValue(req, csrfCookieName(base));
+  if (existing && /^[A-Za-z0-9_-]{22,64}$/.test(existing)) return { value: existing, fresh: false };
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return { value: Buffer.from(bytes).toString("base64url"), fresh: true };
+}
+
+async function consentKey(clientId: string, redirectUri: string) {
+  const u = safeUrl(redirectUri);
+  const normalized = u && u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ? `http://${u.hostname}${u.pathname}` : redirectUri;
+  return (await sha256Base64Url(`${clientId}|${normalized}`)).slice(0, 22);
+}
+
+type ConsentEntry = { k: string; p: ScopePreset };
+
+async function readConsents(req: Request, base: string): Promise<ConsentEntry[]> {
+  const data = await tryUnseal<{ e: ConsentEntry[] }>("consent", cookieValue(req, consentCookieName(base)));
+  return Array.isArray(data?.e) ? data.e : [];
+}
+
+function githubRedirect(base: string, ghState: string, preset: ScopePreset | undefined, status: number, extraHeaders: Record<string, string> = {}) {
+  const gh = new URL(`${config.githubWebUrl}/login/oauth/authorize`);
+  gh.searchParams.set("client_id", config.githubClientId);
+  gh.searchParams.set("redirect_uri", `${base}/oauth/callback`);
+  gh.searchParams.set("scope", config.scopesFor(preset));
+  gh.searchParams.set("state", ghState);
+  gh.searchParams.set("allow_signup", "false");
+  return new Response(null, { status, headers: { Location: gh.toString(), "Cache-Control": "no-store", ...extraHeaders } });
+}
+
+export async function handleForgetConsent(req: Request) {
+  const base = baseUrlFor(req);
+  const res = htmlPage(
+    "Decisión olvidada",
+    "<h1>Listo</h1><p>La próxima vez que conectes Claude te volveremos a mostrar las opciones de permisos.</p>",
+  );
+  res.headers.append("Set-Cookie", cookieHeader(base, "", 0));
+  return res;
 }
 
 export async function handleAuthorizeGet(req: Request) {
@@ -154,14 +223,26 @@ export async function handleAuthorizeGet(req: Request) {
     sc: normalizeScope(p.get("scope")),
     cn: client.name,
   };
-  const requestToken = await seal("authreq", authReq, 15 * 60);
+  const key = await consentKey(client.clientId, effectiveRedirect);
+  const remembered = (await readConsents(req, base)).find((e) => e.k === key);
+  if (remembered) {
+    log(`authorize auto-approved (remembered) client=${client.kind}:${client.name} preset=${remembered.p}`);
+    const ghState = await seal("ghstate", { ...authReq, gp: remembered.p }, 15 * 60);
+    return githubRedirect(base, ghState, remembered.p, 302);
+  }
+  const csrf = csrfValue(req, base);
+  const requestToken = await seal("authreq", { ...authReq, xs: csrf.value }, 15 * 60);
   log(`authorize consent client=${client.kind}:${client.name} redirect=${effectiveRedirect}`);
-  return consentPage({
+  const page = consentPage({
     clientName: client.name,
-    redirectHost: safeUrl(effectiveRedirect)?.host ?? effectiveRedirect,
+    redirectUri: effectiveRedirect,
     requestToken,
     allowedUsers: config.openAccess ? [] : config.allowedUsers,
+    fullScopes: config.githubScopes,
+    standardScopes: config.githubScopesStandard,
   });
+  page.headers.append("Set-Cookie", setCookie(base, csrfCookieName(base), csrf.value, 24 * 3600, "Strict"));
+  return page;
 }
 
 export async function handleAuthorizePost(req: Request) {
@@ -170,18 +251,26 @@ export async function handleAuthorizePost(req: Request) {
   const form = await req.formData().catch(() => null);
   const authReq = await tryUnseal<AuthRequest>("authreq", form?.get("request")?.toString());
   if (!authReq) return errorPage("Solicitud expirada", "La solicitud de autorización expiró o no es válida. Vuelve a conectar desde Claude.");
+  const site = req.headers.get("sec-fetch-site");
+  const cookieCsrf = cookieValue(req, csrfCookieName(base));
+  if ((site && site !== "same-origin" && site !== "none") || !authReq.xs || !cookieCsrf || !timingSafeEqual(cookieCsrf, authReq.xs)) {
+    log(`authorize POST rejected (csrf) site=${site ?? "-"} cookie=${cookieCsrf ? "present" : "missing"}`);
+    return errorPage(
+      "Solicitud no válida",
+      "Esta confirmación no salió de la página de autorización de este navegador. Vuelve a conectar desde Claude.",
+      403,
+    );
+  }
   if (form?.get("decision") !== "approve") {
     return redirectWithParams(authReq.ru, { error: "access_denied", error_description: "El usuario canceló", state: authReq.st, iss: base }, 303);
   }
-  log(`authorize approved client=${authReq.cn}`);
-  const ghState = await seal("ghstate", authReq, 15 * 60);
-  const gh = new URL(`${config.githubWebUrl}/login/oauth/authorize`);
-  gh.searchParams.set("client_id", config.githubClientId);
-  gh.searchParams.set("redirect_uri", `${base}/oauth/callback`);
-  gh.searchParams.set("scope", config.githubScopes);
-  gh.searchParams.set("state", ghState);
-  gh.searchParams.set("allow_signup", "false");
-  return new Response(null, { status: 303, headers: { Location: gh.toString(), "Cache-Control": "no-store" } });
+  const preset: ScopePreset = form?.get("preset") === "standard" ? "standard" : "full";
+  log(`authorize approved client=${authReq.cn} preset=${preset}`);
+  const ghState = await seal("ghstate", { ...authReq, gp: preset }, 15 * 60);
+  const key = await consentKey(authReq.cid, authReq.ru);
+  const entries = [{ k: key, p: preset }, ...(await readConsents(req, base)).filter((e) => e.k !== key)].slice(0, 20);
+  const cookie = cookieHeader(base, await seal("consent", { e: entries }, CONSENT_TTL), CONSENT_TTL);
+  return githubRedirect(base, ghState, preset, 303, { "Set-Cookie": cookie });
 }
 
 // ---------- Retorno desde GitHub ----------

@@ -13,7 +13,10 @@ h1{font-size:20px;margin:0 0 12px}p{margin:8px 0;color:var(--muted)}strong,code{
 code{font-size:13px;word-break:break-all}.row{display:flex;gap:12px;margin-top:20px}
 button{flex:1;font:inherit;font-weight:600;padding:10px 14px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--fg);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-ul{padding-left:20px;color:var(--muted);margin:8px 0}`;
+ul{padding-left:20px;color:var(--muted);margin:8px 0}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:12px;margin:10px 0;cursor:pointer}
+.opt input{margin-top:5px}.opt span{color:var(--muted)}details{margin-top:6px;font-size:13px}summary{cursor:pointer}
+.small{font-size:13px}a{color:inherit}`;
 
 export function htmlPage(title: string, body: string, status = 200): Response {
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -36,20 +39,33 @@ export function errorPage(title: string, message: string, status = 400): Respons
 
 export function consentPage(opts: {
   clientName: string;
-  redirectHost: string;
+  redirectUri: string;
   requestToken: string;
   allowedUsers: string[];
+  fullScopes: string;
+  standardScopes: string;
 }): Response {
-  const users = opts.allowedUsers.length
-    ? opts.allowedUsers.map((u) => `<code>${escapeHtml(u)}</code>`).join(", ")
-    : "cualquier cuenta de GitHub (cada persona usa solo sus propios permisos)";
+  const access = opts.allowedUsers.length
+    ? `Solo pueden conectarse: ${opts.allowedUsers.map((u) => `<code>${escapeHtml(u)}</code>`).join(", ")}.`
+    : "Cada persona se conecta con su propia cuenta y Claude solo tiene los permisos de esa cuenta.";
+  const scopeList = (scopes: string) =>
+    scopes
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((x) => `<code>${escapeHtml(x)}</code>`)
+      .join(" ");
   const body = `
 <h1>Conectar con tu GitHub</h1>
-<p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con <strong>tu propia cuenta</strong>.</p>
-<p>Al continuar, GitHub te pedirá autorizar la aplicación y volverás a <code>${escapeHtml(opts.redirectHost)}</code>.</p>
-<ul><li>Cuentas permitidas: ${users}</li><li>Acceso: repositorios, issues, PRs, Actions, organizaciones y configuración.</li></ul>
+<p><strong>${escapeHtml(opts.clientName)}</strong> quiere usar este servidor MCP para actuar en GitHub con <strong>tu propia cuenta</strong>. ${access}</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="${escapeHtml(opts.requestToken)}">
+<label class="opt"><input type="radio" name="preset" value="full" checked>
+<span><strong>Control total</strong> (recomendado): todo lo que tu cuenta puede hacer, incluido borrar repos y administrar organizaciones, webhooks y llaves.
+<details><summary>Permisos de GitHub</summary>${scopeList(opts.fullScopes)}</details></span></label>
+<label class="opt"><input type="radio" name="preset" value="standard">
+<span><strong>Estándar</strong>: repos, archivos, PRs, issues, Actions, proyectos, gists y notificaciones; sin borrar repos ni administrar organizaciones.
+<details><summary>Permisos de GitHub</summary>${scopeList(opts.standardScopes)}</details></span></label>
+<p class="small">Al continuar, GitHub te pedirá autorizar y volverás a <code>${escapeHtml(opts.redirectUri)}</code>. No te volveremos a preguntar en este navegador (<a href="/oauth/forget" target="_blank" rel="noopener">olvidar decisión</a>).</p>
 <div class="row"><button type="submit" name="decision" value="deny">Cancelar</button>
 <button class="primary" type="submit" name="decision" value="approve">Continuar con GitHub</button></div>
 </form>`;

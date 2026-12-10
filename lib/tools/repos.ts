@@ -254,15 +254,21 @@ export const repoTools = [
   }),
 
   tool({
-    name: "manage_repository_topics",
-    title: "Temas (topics) del repositorio",
+    name: "get_repository_topics",
+    title: "Ver temas (topics)",
+    kind: "read",
+    description: "Get the topics of a repository.",
+    input: z.object({ owner, repo }),
+    run: async (a, gh) => gh.get("/repos/{owner}/{repo}/topics", { pathParams: rp(a) }),
+  }),
+
+  tool({
+    name: "set_repository_topics",
+    title: "Cambiar temas (topics)",
     kind: "write",
-    description: "Get the repository topics, or replace them when 'names' is given (pass [] to clear).",
-    input: z.object({ owner, repo, names: z.array(z.string()).optional() }),
-    run: async (a, gh) => {
-      if (a.names) return gh.put("/repos/{owner}/{repo}/topics", { pathParams: rp(a), body: { names: a.names } });
-      return gh.get("/repos/{owner}/{repo}/topics", { pathParams: rp(a) });
-    },
+    description: "Replace all topics of a repository (pass [] to clear).",
+    input: z.object({ owner, repo, names: z.array(z.string()) }),
+    run: async (a, gh) => gh.put("/repos/{owner}/{repo}/topics", { pathParams: rp(a), body: { names: a.names } }),
   }),
 
   tool({
@@ -287,24 +293,31 @@ export const repoTools = [
   }),
 
   tool({
+    name: "get_collaborator_permission",
+    title: "Permiso de un usuario en el repo",
+    kind: "read",
+    description: "Check a user's permission level on a repository.",
+    input: z.object({ owner, repo, username: z.string().min(1) }),
+    run: async (a, gh) => {
+      const p = await gh.get<O>("/repos/{owner}/{repo}/collaborators/{username}/permission", { pathParams: { ...rp(a), username: a.username } });
+      return { username: a.username, permission: p.permission, role_name: p.role_name };
+    },
+  }),
+
+  tool({
     name: "manage_collaborator",
     title: "Agregar/quitar colaborador",
     kind: "destructive",
-    description:
-      "Add a collaborator (sends an invitation) or change their permission, remove a collaborator, or check a user's permission on the repository.",
+    description: "Add a collaborator (sends an invitation) or change their permission ('add'), or remove a collaborator ('remove').",
     input: z.object({
       owner,
       repo,
       username: z.string().min(1),
-      action: z.enum(["add", "remove", "get_permission"]),
+      action: z.enum(["add", "remove"]),
       permission: z.enum(["pull", "triage", "push", "maintain", "admin"]).optional().describe("For add (default push)"),
     }),
     run: async (a, gh) => {
       const pathParams = { ...rp(a), username: a.username };
-      if (a.action === "get_permission") {
-        const p = await gh.get<O>("/repos/{owner}/{repo}/collaborators/{username}/permission", { pathParams });
-        return { username: a.username, permission: p.permission, role_name: p.role_name };
-      }
       if (a.action === "remove") {
         await gh.delete("/repos/{owner}/{repo}/collaborators/{username}", { pathParams });
         return { removed: a.username };

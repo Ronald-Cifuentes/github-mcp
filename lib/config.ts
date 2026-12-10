@@ -40,6 +40,23 @@ export const DEFAULT_GITHUB_SCOPES = [
   "read:audit_log",
 ].join(" ");
 
+// Preset "Estándar": todo lo habitual (repos, PRs, issues, Actions, proyectos, gists, notificaciones, alertas)
+// sin borrar repos ni administrar organizaciones, webhooks, llaves o paquetes.
+export const STANDARD_GITHUB_SCOPES = [
+  "repo",
+  "workflow",
+  "read:org",
+  "gist",
+  "notifications",
+  "user",
+  "project",
+  "write:discussion",
+  "read:packages",
+  "security_events",
+].join(" ");
+
+export type ScopePreset = "full" | "standard";
+
 function vercelBaseUrl(): string | undefined {
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   return host ? `https://${host}` : undefined;
@@ -63,8 +80,16 @@ export const config = {
     const users = this.allowedUsers;
     return users.length === 0 || users.includes("*");
   },
+  /** Scopes del preset "Control total" (por defecto). */
   get githubScopes() {
     return process.env.GITHUB_OAUTH_SCOPES?.trim() || DEFAULT_GITHUB_SCOPES;
+  },
+  /** Scopes del preset "Estándar". */
+  get githubScopesStandard() {
+    return process.env.GITHUB_OAUTH_SCOPES_STANDARD?.trim() || STANDARD_GITHUB_SCOPES;
+  },
+  scopesFor(preset: ScopePreset | undefined) {
+    return preset === "standard" ? this.githubScopesStandard : this.githubScopes;
   },
   get tokenSecret() {
     return process.env.TOKEN_SECRET?.trim() || "";
@@ -88,10 +113,10 @@ export const config = {
     return process.env.GITHUB_API_VERSION?.trim() || "2022-11-28";
   },
   get accessTokenTtl() {
-    return int(process.env.ACCESS_TOKEN_TTL_SECONDS, 24 * 3600);
+    return int(process.env.ACCESS_TOKEN_TTL_SECONDS, 3600);
   },
   get refreshTokenTtl() {
-    return int(process.env.REFRESH_TOKEN_TTL_SECONDS, 365 * 24 * 3600);
+    return int(process.env.REFRESH_TOKEN_TTL_SECONDS, 90 * 24 * 3600);
   },
   /** URIs de redirección adicionales permitidas para clientes OAuth (además de Claude y loopback). */
   get extraRedirectUris(): string[] {
