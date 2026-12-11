@@ -25,10 +25,13 @@ Please do not open a public issue: use **Security → Report a vulnerability** (
   CSRF (cookie `SameSite=Strict` + valor ligado a la solicitud + `Sec-Fetch-Site`) y contra iframes (CSP `frame-ancestors 'none'`).
 - **El login termina en el mismo navegador donde empezó:** el `state` enviado a GitHub lleva un nonce que también vive en una
   cookie de 15 minutos; sin ella el callback se rechaza (evita el login CSRF / reenvío del callback).
-- **Herramientas:** el token solo se envía a `api.github.com` / `uploads.github.com` (también en redirecciones); los parámetros de
-  ruta no aceptan segmentos `.` ni `..`; las herramientas que modifican datos van marcadas `destructiveHint` para que el cliente pida
-  confirmación.
-- **Límites de entrada:** cuerpos de 64 KB como máximo, registro dinámico con 10 URIs de retorno como máximo, caché CIMD acotada.
+- **Herramientas:** el token solo se envía a `api.github.com` / `uploads.github.com` (también en redirecciones, en cualquier
+  mayúscula o minúscula, y descartando cualquier `Authorization` que pase quien llama); fuera de GitHub solo se siguen descargas
+  GET/HEAD por HTTPS, nunca un cuerpo; los parámetros de ruta no aceptan segmentos `.` ni `..`; las herramientas que modifican datos
+  van marcadas `destructiveHint` para que el cliente pida confirmación, y `github_graphql_query` (solo lectura) analiza el documento
+  con el parser de referencia de GraphQL y rechaza cualquier operación que no sea `query`.
+- **Límites de entrada:** cuerpos de 64 KB como máximo también sin `Content-Length` (chunked), registro dinámico con 10 URIs de
+  retorno como máximo, caché CIMD acotada; `/mcp` no lee cuerpos grandes o de tamaño desconocido solo para el registro.
 
 ## Límites conocidos (riesgos residuales)
 
