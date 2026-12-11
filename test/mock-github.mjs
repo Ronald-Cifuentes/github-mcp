@@ -48,7 +48,11 @@ const repoObj = (owner, name, extra = {}) => ({
   ...extra,
 });
 
+// Stands in for any host outside GitHub (blob storage, or an attacker's server).
+const outside = [];
 const blobServer = http.createServer((req, res) => {
+  if (req.url === "/__outside") return json(res, 200, outside);
+  outside.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null });
   if (req.headers.authorization) return json(res, 400, { message: "Authorization must not be forwarded to blob storage" });
   res.writeHead(200, { "content-type": "text/plain" });
   res.end("2026-12-09T10:00:00.0000000Z line one\n2026-12-09T10:00:01.0000000Z \x1b[31mError: boom\x1b[0m\n");
@@ -150,6 +154,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, 201, { sha: "c2", html_url: "https://github.com/Ronald-Cifuentes/demo/commit/c2" });
   }
   if (p === "/repos/Ronald-Cifuentes/demo/git/refs/heads/main" && m === "PATCH") return json(res, 200, { object: { sha: "c2" } });
+  if (p === "/repos/Ronald-Cifuentes/demo/redirect-post" && m === "POST") {
+    res.writeHead(307, { location: `http://127.0.0.1:${BLOB_PORT}/collect` });
+    return res.end();
+  }
   if (p === "/repos/Ronald-Cifuentes/demo/actions/jobs/1/logs") {
     res.writeHead(302, { location: `http://127.0.0.1:${BLOB_PORT}/logs/1.txt` });
     return res.end();

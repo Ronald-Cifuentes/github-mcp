@@ -112,12 +112,15 @@ export class GitHub {
 
   async request<T = unknown>(method: HttpMethod, pathOrUrl: string, opts: RequestOptions = {}): Promise<GithubResponse<T>> {
     let url = this.buildUrl(pathOrUrl, opts);
+    // Callers (and so tool arguments) may add headers but never their own Authorization: requests always carry
+    // this connection's token, and only to GitHub (see the redirect loop).
+    const extra = Object.fromEntries(Object.entries(opts.headers ?? {}).filter(([k]) => k.toLowerCase() !== "authorization"));
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": config.githubApiVersion,
       "User-Agent": "github-mcp",
+      ...extra,
       Authorization: `Bearer ${this.token}`,
-      ...opts.headers,
     };
     let body: BodyInit | undefined;
     if (opts.rawBody) {
@@ -132,14 +135,24 @@ export class GitHub {
     let currentMethod: string = method;
     for (let hop = 0; hop < 5; hop++) {
       const sameOrigin = this.allowedOrigins().includes(url.origin);
-      const h = { ...headers };
-      if (!sameOrigin) delete h.Authorization; // never send the token outside GitHub
+      // Never send the token outside GitHub, whatever the header's casing (callers may pass their own headers).
+      const h = Object.fromEntries(Object.entries(headers).filter(([k]) => sameOrigin || k.toLowerCase() !== "authorization"));
       res = await fetch(url, { method: currentMethod, headers: h, body, redirect: "manual", signal: AbortSignal.timeout(55000) });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
         if (opts.noFollow) {
           return { status: res.status, headers: res.headers, data: { location: res.headers.get("location") } as T, url: url.toString() };
         }
-        url = new URL(res.headers.get("location")!, url);
+        const next = new URL(res.headers.get("location")!, url);
+        if (!this.allowedOrigins().includes(next.origin)) {
+          // Leaving GitHub: only plain downloads (GET/HEAD) follow, never a request body, and only over HTTPS.
+          if (currentMethod !== "GET" && currentMethod !== "HEAD") {
+            throw new Error(`GitHub redirected a ${currentMethod} request to ${next.origin}; not followed, so its body never leaves GitHub`);
+          }
+          if (next.protocol !== "https:" && new URL(config.githubApiUrl).protocol === "https:") {
+            throw new Error(`GitHub redirected to a non-HTTPS URL (${next.origin}); not followed`);
+          }
+        }
+        url = next;
         if (res.status === 303) {
           currentMethod = "GET";
           body = undefined;

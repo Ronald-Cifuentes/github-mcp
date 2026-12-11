@@ -57,8 +57,9 @@ export function consentPage(opts: {
   preset: "full" | "standard";
   maxAccounts: number;
 }): Response {
+  // The page is public: never list which logins the operator allowed.
   const access = opts.allowedUsers.length
-    ? `Solo pueden conectarse: ${opts.allowedUsers.map((u) => `<code>${escapeHtml(u)}</code>`).join(", ")}.`
+    ? "Solo pueden conectarse las cuentas de GitHub que autorizó quien administra este servidor."
     : "Cada persona se conecta con sus propias cuentas y Claude solo tiene los permisos de esas cuentas.";
   const scopeList = (scopes: string) =>
     scopes

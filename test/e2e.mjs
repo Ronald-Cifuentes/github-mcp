@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { EncryptJWT, jwtDecrypt } from "jose";
+import { request as httpRequest } from "node:http";
 
 const PORT = 3999;
 const MOCK = 4010;
@@ -480,6 +481,41 @@ try {
   ok(JSON.stringify(sdkCall).includes("Ronald-Cifuentes"), "SDK callTool get_me");
   await client.close();
 
+  console.log("— the GitHub client never sends bodies or tokens outside GitHub");
+  const outsideBefore = (await (await fetch(`http://127.0.0.1:${MOCK + 1}/__outside`)).json()).length;
+  r = await call("github_api_write", { method: "POST", path: "/repos/Ronald-Cifuentes/demo/redirect-post", body: { secret: "s3cr3t-body" } });
+  const outsideAfterPost = await (await fetch(`http://127.0.0.1:${MOCK + 1}/__outside`)).json();
+  ok(r.isError && r.text.includes("not followed") && outsideAfterPost.length === outsideBefore, "a POST that GitHub redirects to another host is not followed");
+  r = await call("github_api_read", { path: "/repos/Ronald-Cifuentes/demo/actions/jobs/1/logs", headers: { authorization: "Bearer caller-supplied" }, format: "text" });
+  const outsideAfterGet = await (await fetch(`http://127.0.0.1:${MOCK + 1}/__outside`)).json();
+  ok(!r.isError && outsideAfterGet.length > 0 && outsideAfterGet.every((x) => x.authorization === null), "a caller-supplied Authorization header is dropped and none reaches a host outside GitHub");
+
+  console.log("— bounded request bodies");
+  // Each oversized request goes on its own connection: a server that stops reading early would spoil a pooled socket.
+  const rawPost = (path, headers, body, { chunked = false } = {}) =>
+    new Promise((resolve) => {
+      const rq = httpRequest(`${BASE}${path}`, {
+        method: "POST",
+        agent: false,
+        headers: chunked ? headers : { ...headers, "content-length": Buffer.byteLength(body) },
+      }, (rs) => {
+        rs.resume();
+        resolve(rs.statusCode);
+      });
+      rq.on("error", () => resolve("reset"));
+      if (chunked) for (let i = 0; i < body.length; i += 16384) rq.write(body.slice(i, i + 16384));
+      rq.end(chunked ? undefined : body);
+    });
+  const bigForm = "a=".padEnd(200 * 1024, "x");
+  const chunkedToken = await rawPost("/oauth/token", { "content-type": "application/x-www-form-urlencoded" }, bigForm, { chunked: true });
+  ok(chunkedToken === 413 || chunkedToken === "reset", `a chunked body without Content-Length is still capped at /oauth/token (${chunkedToken})`);
+  const chunkedConsent = await rawPost("/oauth/authorize", { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin" }, bigForm, { chunked: true });
+  ok(chunkedConsent === 413 || chunkedConsent === "reset", `a chunked body is capped at the consent form too (${chunkedConsent})`);
+  const largeBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { pad: "x".repeat(300 * 1024) } });
+  const largeStatus = await rawPost("/mcp", { "content-type": "application/json", accept: "application/json, text/event-stream" }, largeBody);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  ok((largeStatus === 401 || largeStatus === "reset") && /\[mcp\] POST 401 rpc=\? auth=none/.test(appStdout), `a large unauthenticated body is not parsed just to log it (${largeStatus})`);
+
   console.log("— token revocation (RFC 7009)");
   for (const [label, token, expected] of [
     ["unknown token", "not-a-real-token", "revoke token not recognized"],
@@ -502,6 +538,7 @@ try {
   const consentHtml = (await oauthFlow()).html;
   ok(consentHtml.includes('name="multi"') && consentHtml.includes("Conectar varias cuentas"), "consent page offers linking several accounts");
   ok(consentHtml.includes("sin verificar"), "a dynamically registered client name is marked as unverified");
+  ok(!consentHtml.includes("ronald-second") && consentHtml.includes("que autorizó quien administra"), "the public consent page does not list the allowed logins");
   const multi = await oauthFlow({ multi: true });
   ok(multi.ghAuthorize.searchParams.get("prompt") === "select_account", "linking several accounts asks GitHub for its account picker");
   const jar = cookieJar();
@@ -516,6 +553,13 @@ try {
     body: new URLSearchParams({ request: page.match(/name="request" value="([^"]+)"/)[1].replace(/&amp;/g, "&"), action: "finish" }),
   });
   ok(forged.status === 403, `accounts form without its CSRF cookie is rejected (${forged.status})`);
+  const replayed = await fetch(multi.callbackUrl, { redirect: "manual", headers: { cookie: jar.header() } });
+  const replayedPage = await replayed.text();
+  ok(replayed.status === 200 && replayedPage.includes("ya se había usado") && (replayedPage.match(/<li>/g) ?? []).length === 1, "replaying a used callback shows the linked accounts again without using the code");
+  jar.update(replayed);
+  page = replayedPage; // each accounts page carries a fresh CSRF value; act on the latest one
+  const strangerReplay = await fetch(multi.callbackUrl, { redirect: "manual" });
+  ok(strangerReplay.status === 400, `a callback replayed from another browser is still refused (${strangerReplay.status})`);
   let res = await postAccounts(jar, page, "add");
   const addGh = new URL(res.headers.get("location") ?? "http://x/");
   ok(res.status === 303 && addGh.pathname === "/login/oauth/authorize" && addGh.searchParams.get("prompt") === "select_account", "«add another account» goes back to GitHub's account picker");

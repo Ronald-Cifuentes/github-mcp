@@ -351,8 +351,8 @@ export async function handleAuthorizeGet(req: Request) {
 export async function handleAuthorizePost(req: Request) {
   if (!config.oauthConfigured) return setupMissingPage();
   const base = baseUrlFor(req);
-  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY) return errorPage("Solicitud no válida", "Cuerpo demasiado grande", 413);
-  const form = await req.formData().catch(() => null);
+  const form = await readForm(req);
+  if (!form) return errorPage("Solicitud no válida", "Cuerpo demasiado grande o ilegible", 413);
   const authReq = await tryUnseal<AuthRequest>("authreq", form?.get("request")?.toString());
   if (!authReq) return errorPage("Solicitud expirada", "La solicitud de autorización expiró o no es válida. Vuelve a conectar desde Claude.");
   const site = req.headers.get("sec-fetch-site");
@@ -392,6 +392,20 @@ export async function handleCallback(req: Request) {
   const bound = authReq.sb ? cookieValue(req, flowCookie) : undefined;
   if (!authReq.sb || !bound || !timingSafeEqual(bound, authReq.sb)) {
     log(`callback rejected: flow not started in this browser (cookie ${bound ? "mismatch" : "missing"})`);
+    // A reload or the back button replays a callback whose single-use cookie is gone. If this browser holds the
+    // accounts already linked in the same multi-account flow, show that list again; the code is never used here.
+    if (authReq.m && authReq.rid) {
+      const linked = await readPendingAccounts(req, base, authReq.rid);
+      if (linked.length) {
+        return renderAccountsPage(
+          base,
+          authReq,
+          linked,
+          "Ese paso de GitHub ya se había usado o caducó y no se añadió ninguna cuenta. Para añadir otra, pulsa «Añadir otra cuenta de GitHub».",
+          [],
+        );
+      }
+    }
     return errorPage(
       "Autorización no iniciada en este navegador",
       "Por seguridad, la conexión debe terminar en el mismo navegador donde empezó. Vuelve a conectar desde Claude.",
@@ -455,8 +469,8 @@ export async function handleCallback(req: Request) {
 export async function handleAccountsPost(req: Request) {
   if (!config.oauthConfigured) return setupMissingPage();
   const base = baseUrlFor(req);
-  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY) return errorPage("Solicitud no válida", "Cuerpo demasiado grande", 413);
-  const form = await req.formData().catch(() => null);
+  const form = await readForm(req);
+  if (!form) return errorPage("Solicitud no válida", "Cuerpo demasiado grande o ilegible", 413);
   const authReq = await tryUnseal<AuthRequest & { gs?: string }>("authreq", form?.get("request")?.toString());
   if (!authReq || !authReq.m || !authReq.rid) {
     return errorPage("Solicitud expirada", "Este paso expiró (15 minutos) o no es válido. Vuelve a conectar desde Claude.");
@@ -533,12 +547,34 @@ interface Grant extends Record<string, unknown> {
 
 const MAX_BODY = 64 * 1024;
 
+/** Reads at most MAX_BODY bytes, also when the body has no Content-Length (chunked): it stops reading past the limit. */
 async function readBody(req: Request): Promise<string> {
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (declared > MAX_BODY) throw new ClientError("invalid_request", "Cuerpo demasiado grande");
-  const text = await req.text();
-  if (text.length > MAX_BODY) throw new ClientError("invalid_request", "Cuerpo demasiado grande");
-  return text;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY) {
+      await reader.cancel().catch(() => undefined);
+      throw new ClientError("invalid_request", "Cuerpo demasiado grande");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** HTML form bodies (application/x-www-form-urlencoded), bounded like readBody. */
+async function readForm(req: Request): Promise<URLSearchParams | null> {
+  try {
+    return new URLSearchParams(await readBody(req));
+  } catch {
+    return null;
+  }
 }
 
 async function readParams(req: Request): Promise<URLSearchParams> {

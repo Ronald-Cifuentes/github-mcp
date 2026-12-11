@@ -27,7 +27,9 @@ function isBrowserNavigation(req: Request) {
 /** JSON-RPC methods of a request (tool names for tools/call), for the log line; never arguments. */
 async function rpcMethods(req: Request): Promise<string> {
   if (req.method !== "POST") return "-";
-  if (Number(req.headers.get("content-length") ?? "0") > 256 * 1024) return "?";
+  // Only small bodies of known size: never buffer a large or chunked body (possibly unauthenticated) just to log it.
+  const length = Number(req.headers.get("content-length") ?? "");
+  if (!Number.isFinite(length) || length <= 0 || length > 256 * 1024) return "?";
   try {
     const body: unknown = JSON.parse(await req.clone().text());
     return (Array.isArray(body) ? body : [body])
