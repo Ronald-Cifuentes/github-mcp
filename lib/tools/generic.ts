@@ -5,6 +5,7 @@ import { endpointDetails, searchEndpoints } from "../catalog/search";
 import type { HttpMethod, ResponseFormat } from "../github/client";
 import { compact, pickFields } from "../github/shape";
 import { maxChars, tool, ToolInputError } from "./define";
+import { Kind, parse, type OperationDefinitionNode } from "graphql";
 
 const pathSchema = z
   .string()
@@ -41,10 +42,22 @@ function nextLink(headers: Headers): string | undefined {
   return headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
 }
 
-function stripComments(q: string) {
-  return q.replace(/#[^\n]*/g, "").replace(/"(?:\\.|[^"\\])*"/g, '""');
+/**
+ * Operation types (query, mutation, subscription) of a GraphQL document, read with the reference parser so that
+ * commas, comments, strings and block strings are handled exactly as GitHub's server handles them. A regular
+ * expression is not enough: `,mutation { … }` is a valid mutation (commas are insignificant in GraphQL).
+ */
+function operationTypes(document: string): Set<string> {
+  let parsed;
+  try {
+    parsed = parse(document, { noLocation: true, maxTokens: 50_000 });
+  } catch (e) {
+    throw new ToolInputError(`Invalid GraphQL document: ${(e as Error).message}`);
+  }
+  return new Set(
+    parsed.definitions.filter((d): d is OperationDefinitionNode => d.kind === Kind.OPERATION_DEFINITION).map((d) => d.operation),
+  );
 }
-const isMutation = (q: string) => /(^|\})\s*mutation\b/.test(stripComments(q));
 
 export const genericTools = [
   tool({
@@ -141,7 +154,9 @@ Mutations are rejected here; use github_graphql_mutation.`,
       max_chars: maxChars,
     }),
     run: async (a, gh) => {
-      if (isMutation(a.query)) throw new ToolInputError("This document contains a mutation; use github_graphql_mutation.");
+      if ([...operationTypes(a.query)].some((op) => op !== "query")) {
+        throw new ToolInputError("This document contains a mutation (or subscription); use github_graphql_mutation.");
+      }
       return gh.graphql(a.query, a.variables ?? {});
     },
   }),
@@ -157,7 +172,7 @@ Mutations are rejected here; use github_graphql_mutation.`,
       max_chars: maxChars,
     }),
     run: async (a, gh) => {
-      if (!isMutation(a.query)) throw new ToolInputError("No mutation found; use github_graphql_query for reads.");
+      if (!operationTypes(a.query).has("mutation")) throw new ToolInputError("No mutation found; use github_graphql_query for reads.");
       return gh.graphql(a.query, a.variables ?? {});
     },
   }),

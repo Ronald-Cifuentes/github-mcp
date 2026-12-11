@@ -446,7 +446,16 @@ try {
   r = await call("github_graphql_query", { query: "{ viewer { login } }" });
   ok(!r.isError && r.text.includes("Ronald-Cifuentes"), "github_graphql_query");
   r = await call("github_graphql_query", { query: "mutation { addStar(input:{starrableId:\"x\"}) { clientMutationId } }" });
-  ok(r.isError, "query tool rejects mutations");
+  ok(r.isError && r.text.includes("use github_graphql_mutation"), "query tool rejects mutations");
+  // Commas are insignificant in GraphQL, so this is a mutation too; a regular expression missed it.
+  r = await call("github_graphql_query", { query: ",mutation { addStar(input:{starrableId:\"x\"}) { clientMutationId } }" });
+  ok(r.isError && r.text.includes("use github_graphql_mutation"), "query tool rejects a mutation hidden behind a comma");
+  r = await call("github_graphql_query", { query: "fragment F on Mutation { addStar(input:{starrableId:\"x#\"}) { clientMutationId } }\nmutation { ...F }" });
+  ok(r.isError && r.text.includes("use github_graphql_mutation"), "query tool rejects a mutation hidden behind a '#' inside a string");
+  r = await call("github_graphql_query", { query: "{ viewer { login } } # mutation { addStar }" });
+  ok(!r.isError && r.text.includes("Ronald-Cifuentes"), "a comment that mentions a mutation is still a query");
+  r = await call("github_graphql_query", { query: "{ viewer { login }" });
+  ok(r.isError && r.text.includes("Invalid GraphQL document"), "an unparsable document is refused before reaching GitHub");
   r = await call("search_repositories", { query: "hello" });
   ok(!r.isError && r.text.includes("octo/hello"), "search_repositories");
 
